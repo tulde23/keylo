@@ -198,6 +198,14 @@ pub(crate) fn fields(item: &Value) -> Vec<(LinkedField, Option<String>)> {
 }
 
 impl VaultProvider for Bitwarden {
+    fn program(&self) -> &'static str {
+        "bw"
+    }
+
+    fn not_installed(&self) -> String {
+        not_installed()
+    }
+
     fn id(&self) -> &'static str {
         "bitwarden"
     }

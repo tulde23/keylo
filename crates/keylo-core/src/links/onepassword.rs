@@ -138,6 +138,14 @@ pub(crate) fn fields(item: &Value) -> Vec<(LinkedField, Option<String>)> {
 }
 
 impl VaultProvider for OnePassword {
+    fn program(&self) -> &'static str {
+        "op"
+    }
+
+    fn not_installed(&self) -> String {
+        not_installed()
+    }
+
     fn id(&self) -> &'static str {
         "1password"
     }

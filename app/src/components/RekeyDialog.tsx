@@ -39,7 +39,7 @@ export default function RekeyDialog({ required, onDone, onCancel }: {
   };
 
   return (
-    <Modal title="Replace the vault key" onClose={() => !required && !busy && onCancel()}
+    <Modal icon={KeyRound} title="Replace the vault key" onClose={() => !required && !busy && onCancel()}
       footer={<>
         {!required && <button className="button" disabled={busy} onClick={onCancel}>Not now</button>}
         <PrintPassphraseButton passphrase={ready ? pass : ""} label="Print it first" />

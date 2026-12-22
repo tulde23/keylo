@@ -174,8 +174,12 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onEscap
 /** Whether a dialog (Modal or Drawer) is open over the page: Esc is theirs then. */
 export const dialogOpen = () => dialogStack.length > 0;
 
-export function Modal({ title, onClose, children, footer, wide }: {
-  title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean;
+/**
+ * A dialog over the page. Its title carries a glyph, as every panel's does; `danger` makes it red, for
+ * a question about something that can't be undone easily (delete, stop, remove).
+ */
+export function Modal({ title, icon: Icon, danger = false, onClose, children, footer, wide }: {
+  title: string; icon: LucideIcon; danger?: boolean; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const onKeyDown = useDialogFocus(ref, onClose);
@@ -184,7 +188,7 @@ export function Modal({ title, onClose, children, footer, wide }: {
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} tabIndex={-1} className={`modal${wide ? " modal-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title} onKeyDown={onKeyDown}>
         <header className="modal-header">
-          <h2>{title}</h2>
+          <h2><Icon size={18} className={`drawer-title-icon${danger ? " danger" : ""}`} aria-hidden />{title}</h2>
           <button className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </header>
         <div className="modal-body">{children}</div>
@@ -200,14 +204,18 @@ export function Modal({ title, onClose, children, footer, wide }: {
 /**
  * A full-height panel that slides in from the right, for adding and editing. Header and footer stay
  * put; only the body scrolls. Esc or a click outside closes it, asking first if there are unsaved
- * changes (`dirty`).
+ * changes (`dirty`). Its title carries a glyph, as every panel's and page's does: the icon of what
+ * opened it (the Import menu's, the Settings tab's…). With `stayOpen`, a click outside doesn't close
+ * it (for a panel you work in a while, such as picking from a vault): Esc and its close button do.
+ * With `busy`, it can't be closed at all (no close button, Esc does nothing): while work runs that
+ * only its own Stop should end.
  */
-export function Drawer({ title, onClose, children, footer, dirty = false }: {
-  title: string; onClose: () => void; children: ReactNode; footer: ReactNode; dirty?: boolean;
+export function Drawer({ title, icon: Icon, onClose, children, footer, dirty = false, stayOpen = false, busy = false }: {
+  title: string; icon: LucideIcon; onClose: () => void; children: ReactNode; footer: ReactNode; dirty?: boolean; stayOpen?: boolean; busy?: boolean;
 }) {
   const [confirming, setConfirming] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
-  const requestClose = useCallback(() => (dirty ? setConfirming(true) : onClose()), [dirty, onClose]);
+  const requestClose = useCallback(() => (busy ? undefined : dirty ? setConfirming(true) : onClose()), [busy, dirty, onClose]);
   const confirmingRef = useRef(confirming);
   confirmingRef.current = confirming;
   // Focus stays inside while it's open and goes back when it closes; Esc asks first when there are changes.
@@ -219,11 +227,11 @@ export function Drawer({ title, onClose, children, footer, dirty = false }: {
   }, []);
 
   return (
-    <div className="drawer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
+    <div className="drawer-backdrop" onMouseDown={(e) => !stayOpen && !busy && e.target === e.currentTarget && requestClose()}>
       <aside ref={panel} tabIndex={-1} className="drawer" role="dialog" aria-modal="true" aria-label={title} onKeyDown={onKeyDown}>
         <header className="drawer-header">
-          <h2>{title}</h2>
-          <button className="icon-button" onClick={requestClose} aria-label="Close"><X size={18} /></button>
+          <h2><Icon size={18} className="drawer-title-icon" aria-hidden />{title}</h2>
+          {!busy && <button className="icon-button" onClick={requestClose} aria-label="Close"><X size={18} /></button>}
         </header>
         <div className="drawer-body">{children}</div>
         <footer className="drawer-footer">

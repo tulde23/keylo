@@ -187,7 +187,7 @@ function PassphraseDialog({ mode, run, score, helloOn, verifier, onClose, onDone
 
   if (saved) {
     return (
-      <Modal title="Keep a copy of your passphrase" onClose={() => onDone(mode)}
+      <Modal icon={LockKeyhole} title="Keep a copy of your passphrase" onClose={() => onDone(mode)}
         footer={<>
           <PrintPassphraseButton passphrase={next} label="Print it" />
           <button className="button primary" onClick={() => onDone(mode)}>I've saved it</button>
@@ -203,7 +203,7 @@ function PassphraseDialog({ mode, run, score, helloOn, verifier, onClose, onDone
 
   const title = mode === "set" ? "Set a master passphrase" : mode === "change" ? "Change the master passphrase" : "Remove the master passphrase";
   return (
-    <Modal title={title} onClose={onClose}
+    <Modal icon={LockKeyhole} title={title} onClose={onClose}
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className={`button ${mode === "remove" ? "danger-fill" : "primary"}`} disabled={busy || !ready} onClick={apply}>

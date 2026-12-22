@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, BookOpen, Check, ChevronRight, CheckCircle2, KeyRound, Lock, Minus, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, BookOpen, Check, ChevronRight, CheckCircle2, KeyRound, Lock, Minus, RefreshCw, ShieldCheck, ListChecks } from "lucide-react";
 import InfoTip from "./InfoTip";
 import { api, bandClass, timeAgo, type AccessKey, type AuditRow, type ClaudeStatus, type HealthReport, type KeyloProcess, type McpClient, type PolicyStatus, type PostureCheck,
   type PostureReport, type SandboxSummary, type Secret, type Settings, type Status, type SyncStatus } from "../api";
@@ -12,6 +12,7 @@ import SlidePanel from "./SlidePanel";
 import type { SecurityTab } from "./SecurityView";
 import { useToast } from "./ui";
 import { PLAIN_CHECK, scoreWords } from "../posture";
+import Loading from "./Loading";
 
 type SettingsTab = "general" | "about" | "sync" | "headless";
 
@@ -200,11 +201,11 @@ export default function ScoreTab({ report, health, checking, onCheck, onTab, run
                   : <>Fix the {fixes.length === 1 ? "setting" : `${fixes.length} settings`} below to reach <strong>{Math.min(100, report.score + gain)}</strong>.</>}
               </p>
             </>
-          ) : <p className="muted">Loading…</p>}
+          ) : <Loading inline />}
         </section>
 
         <section className="card score-fixes">
-          <h2>Fix these first</h2>
+          <h2><ListChecks size={18} aria-hidden /> Fix these first</h2>
           {fixes.length + passwordFixes.length === 0 ? (
             <p className="muted"><CheckCircle2 size={14} /> {health ? "Nothing urgent. Nice work." : "Nothing urgent in your setup. Check your passwords to see the rest."}</p>
           ) : (
@@ -238,7 +239,7 @@ export default function ScoreTab({ report, health, checking, onCheck, onTab, run
 
       {guards.length > 0 && (
         <section className="card score-guards">
-          <h2>What's protecting you</h2>
+          <h2><ShieldCheck size={18} aria-hidden /> What's protecting you</h2>
           <div className="score-guard-grid">
             {guards.map((c) => (
               <div key={c.id} className={`score-guard ${c.level}`}>
@@ -338,7 +339,7 @@ function CheckPanel({ c, fix, audit, agents, kindOf, secrets, unlockedSince, onC
             : fix.label && <button className="button small primary" onClick={() => onApply(fix)}>{fix.label}</button>}
           <button type="button" className="link-button" onClick={learn} aria-expanded={showHelp}><BookOpen size={14} /> Learn more</button>
         </div>
-        {showHelp && <div className="score-help">{help === null ? <p className="muted small-text">Loading…</p> : <Markdown text={help} />}</div>}
+        {showHelp && <div className="score-help">{help === null ? <Loading inline /> : <Markdown text={help} />}</div>}
       </div>
       {related.length > 0 && (
         <section className="apps-log" aria-label="Related activity">

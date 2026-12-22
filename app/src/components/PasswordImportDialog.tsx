@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, FileKey, FileUp, FolderTree, KeyRound, LockOpen } from "lucide-react";
+import { AlertTriangle, FileKey, FileUp, FolderTree, KeyRound, LockOpen, FileDown } from "lucide-react";
 import { api, type CategorySummary, type ImportChoice, type ImportedLogin, type ImportOrganize, type ImportStatus, type KeePassUnlock, type PasswordImport } from "../api";
 import CategoryDropdown from "./CategoryDropdown";
 import type { Run } from "../App";
+import DropZone, { ChosenFile } from "./DropZone";
 import { Modal, useToast } from "./ui";
 
 /** The review tiles: what each kind of row is, and what happens to it by default. */
@@ -159,7 +160,7 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
   };
 
   return (
-    <Modal title={plan ? `Import from ${plan.format}` : "Import from another password manager"} onClose={onClose} wide
+    <Modal icon={FileDown} title={plan ? `Import from ${plan.format}` : "Import from another password manager"} onClose={onClose} wide
       footer={<>
         {plan && <span className="import-summary muted small-text">
           {summary ? `${summary[0].toUpperCase()}${summary.slice(1)}${deleteFile && !isKeePass ? ", then deletes the export file" : ""}.` : "Nothing to import."} Nothing of yours is written over.
@@ -180,27 +181,32 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
         )}
       </>}>
       {!plan && !isKeePass && (
-        <p className="muted">
-          Export your passwords as CSV from Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass, KeePassXC or Apple Passwords,
-          then choose the file. Logins keep their website, username, notes and one-time codes, and their folders.
-          An export with no folders (like Chrome's) can be organized into folders by kind of site.
-          From 1Password, export as <strong>1PUX</strong> to keep your vaults as folders and your cards, notes and other items as they are.
-          To bring your passkeys from Bitwarden too, export as <strong>JSON</strong> (not the encrypted kind).
-          From KeePass or KeePassXC, choose the database itself (the <span className="mono">.kdbx</span> file): no export needed.
-          Everything you import is tagged with where it came from (like <span className="mono">1password</span>).
-        </p>
+        <>
+          <p>Export your passwords from the other app, then choose the file.</p>
+          <ul className="pm-sources">
+            <li><strong>Chrome, Edge, Firefox, LastPass, Apple Passwords:</strong> export as CSV.</li>
+            <li><strong>1Password:</strong> export as <strong>1PUX</strong> to keep your vaults as folders, and your cards and notes as they are.</li>
+            <li><strong>Bitwarden:</strong> export as CSV, or as <strong>JSON</strong> (not the encrypted kind) to bring your passkeys too.</li>
+            <li><strong>KeePass or KeePassXC:</strong> choose the <span className="mono">.kdbx</span> file itself. No export needed.</li>
+          </ul>
+          <p className="muted">
+            Logins keep their website, username, notes, one-time codes and folders. If the export has no folders, Keylo can
+            sort them by kind of site. Everything is tagged with where it came from, like <span className="mono">1password</span>.
+          </p>
+        </>
       )}
-      <div className="import-pick">
-        <button className="button" onClick={pick}><FileUp size={15} /> {path ? "Choose another file…" : "Choose the export…"}</button>
-        {path && <span className="mono small-text" title={path}>{path}</span>}
-      </div>
+      {path ? (
+        <ChosenFile path={path}
+          action={<button type="button" className="button small" onClick={pick}><FileUp size={14} /> Choose another…</button>} />
+      ) : (
+        <DropZone title="Choose the export" hint="CSV, 1PUX, JSON, or a KeePass .kdbx file"
+          browse={<button type="button" className="button" onClick={pick}><FileUp size={15} /> Browse…</button>} />
+      )}
 
       {isKeePass && !keepass && (
         <form className="form" onSubmit={(e) => { e.preventDefault(); unlock(); }}>
-          <p className="muted">
-            This is a KeePass database. Open it with its master password, its key file, or both, the way you open it in KeePass.
-            Keylo only reads it: the database stays as it is.
-          </p>
+          <p>This is a KeePass database. Open it the way you do in KeePass: with its master password, its key file, or both.</p>
+          <p className="muted">Keylo only reads it. The database isn't changed.</p>
           {kpFailed && <p className="warning small-text"><AlertTriangle size={12} /> That didn't open it. Check the master password and key file, then try again.</p>}
           <label className="form-row">
             <span>Master password</span>
@@ -208,15 +214,12 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
           </label>
           <div className="form-row">
             <span>Key file <span className="muted">(if it has one)</span></span>
-            <div className="import-pick">
-              <button type="button" className="button" onClick={pickKeyFile}><FileKey size={15} /> {kpKeyFile ? "Choose another…" : "Choose…"}</button>
-              {kpKeyFile && (
-                <>
-                  <span className="mono small-text" title={kpKeyFile}>{kpKeyFile}</span>
-                  <button type="button" className="button small" onClick={() => setKpKeyFile(null)}>Remove</button>
-                </>
-              )}
-            </div>
+            {kpKeyFile ? (
+              <ChosenFile path={kpKeyFile} onRemove={() => setKpKeyFile(null)}
+                action={<button type="button" className="button small" onClick={pickKeyFile}><FileKey size={14} /> Choose another…</button>} />
+            ) : (
+              <div><button type="button" className="button" onClick={pickKeyFile}><FileKey size={15} /> Choose…</button></div>
+            )}
           </div>
           <button type="submit" hidden />
         </form>
@@ -225,7 +228,7 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
       {plan && (
         <>
           <p className="muted small-text">
-            {items.length === 1 ? "1 item" : `${items.length} items`}. Keylo checked each one against your vault by site, username and value, not just the name.
+            {items.length === 1 ? "1 item" : `${items.length} items`}. Each was checked against your vault by site, username and value.
             {plan.skipped.length > 0 && ` ${plan.skipped.length} ${plan.skipped.length === 1 ? "row can't" : "rows can't"} be imported.`}
           </p>
 

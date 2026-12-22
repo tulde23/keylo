@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bot, Globe, Lock, Monitor, Plus, Terminal, X } from "lucide-react";
+import { Bot, Globe, Lock, Monitor, Plus, Terminal, X, Users } from "lucide-react";
 import { api, type CategorySummary, type Service } from "../api";
 import type { Run } from "../App";
 import { useToast } from "./ui";
@@ -78,7 +78,7 @@ function FolderVisibility({ folder, run, onChanged, source }: { folder: Category
   return (
     <div className={`visibility-box${folder.appOnly ? " app-only" : ""}`}>
       <div className="visibility-top">
-        <h3>Who can use secrets in this folder</h3>
+        <h3><Users size={15} aria-hidden /> Who can use secrets in this folder</h3>
         <div className="visibility-choice" role="radiogroup" aria-label="Who can use secrets in this folder">
           <button role="radio" aria-checked={folder.appOnly} className={folder.appOnly ? "active" : ""} disabled={fromParent} onClick={() => choose(true)}>
             <Monitor size={14} /> Keylo app only

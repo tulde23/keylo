@@ -1,6 +1,7 @@
 import { PickProfileCard, ProfileOfferDialog, SetupWizard } from "./components/SetupWizard";
 import { setupDismissed } from "./profile";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { transition } from "./transition";
 import { refreshAppearance } from "./theme";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -65,9 +66,21 @@ function Shell() {
   const [types, setTypes] = useState<SecretType[]>([]);
   const [recent, setRecent] = useState<RecentUse[]>([]);
   const [todayUses, setTodayUses] = useState(0);
-  const [view, setView] = useState<View>("home");
+  const [view, setViewNow] = useState<View>("home");
+  // Every change of screen fades from one to the next (see transition.ts); staying put doesn't.
+  const viewRef = useRef<View>("home");
+  viewRef.current = view;
+  const setView = useCallback((next: SetStateAction<View>) => {
+    const v = typeof next === "function" ? next(viewRef.current) : next;
+    if (v === viewRef.current) return;
+    transition(() => setViewNow(v));
+  }, []);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  // A secret opened straight onto one of its tabs (an SSH key's Rules, from the SSH agent page).
+  const [selectedTab, setSelectedTab] = useState<{ name: string; tab: "rules" } | null>(null);
+  // Only for that one opening: the next secret opened, or this one again, starts on Details.
+  useEffect(() => { if (selectedTab && selected !== selectedTab.name) setSelectedTab(null); }, [selected, selectedTab]);
   const [editing, setEditing] = useState<Editing>(null);
   const [categories, setCategories] = useState<CategorySummary[]>([]);
   // The Folders page: which folder it opens at (and what to start there), and the one open now.
@@ -111,8 +124,10 @@ function Shell() {
     const fresh = list.filter((s) => !before.has(s.name) && !s.icon && !s.linked && siteOf(s, typesNow.current));
     if (fresh.length > 0) setIconOffer(fresh.map((s) => s.name));
   };
-  const [securityTab, setSecurityTab] = useState<SecurityTab>("score");
-  const showSecurity = (tab: SecurityTab = "score") => { setSecurityTab(tab); setView("security"); setQuery(""); setSelected(null); };
+  const [securityTab, setSecurityTabNow] = useState<SecurityTab>("score");
+  const setSecurityTab = useCallback((t: SecurityTab) => transition(() => setSecurityTabNow(t)), []);
+  // The tab and the screen change together: one transition.
+  const showSecurity = (tab: SecurityTab = "score") => { transition(() => { setSecurityTabNow(tab); setViewNow("security"); }); setQuery(""); setSelected(null); };
   // Activity, opened from another page with a search already in it (an app's name, say).
   const [activitySearch, setActivitySearch] = useState<{ q: string; nonce: number } | null>(null);
   // Agents, opened from another page on one access key's editor (Security → Score's "Limit it").
@@ -501,6 +516,7 @@ function Shell() {
       onMove={() => setMoving({ kind: "secrets", names: [current.name] })}
       allTags={tagList.map((t) => t.tag)}
       onOpenTag={(tag) => openTag(tag)}
+      initialTab={selectedTab?.name === current.name ? selectedTab.tab : undefined}
       onOpenKey={usage === "all" ? (keyId) => { setAgentsFocus({ keyId, nonce: Date.now() }); go("agents"); } : undefined}
       onActivityFor={showActivityFor}
       onChanged={async (name) => {
@@ -631,7 +647,7 @@ function Shell() {
         );
       })()}
       {iconReview && icons.phase === "review" && (
-        <Modal title="Website icons" wide onClose={() => setIconReview(false)}>
+        <Modal icon={Images} title="Website icons" wide onClose={() => setIconReview(false)}>
           <WebsiteIconsSection bare secrets={secrets} types={types} run={run} onDataChanged={() => run(refresh)} />
         </Modal>
       )}
@@ -754,6 +770,7 @@ function Shell() {
             tabAsk={settingsAsk}
             onClose={() => setView("home")}
             onOpenAgents={() => setView("agents")}
+            onOpenRules={(name) => { setSelectedTab({ name, tab: "rules" }); setSelected(name); }}
             version={dataVersion}
             initialTab={settingsTab}
           />

@@ -210,6 +210,14 @@ impl HashiCorp {
 }
 
 impl VaultProvider for HashiCorp {
+    fn program(&self) -> &'static str {
+        "vault"
+    }
+
+    fn not_installed(&self) -> String {
+        not_installed()
+    }
+
     fn id(&self) -> &'static str {
         "vault"
     }

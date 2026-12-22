@@ -77,6 +77,24 @@ Every docs page has an **Edit page** link.
 
 ## Pull requests
 
+Before you open a pull request, and before each push to one, run the checks CI runs:
+
+```bash
+scripts/precheck.sh              # security scans, Rust tests, the app's type check, docs if changed
+scripts/precheck.sh --security   # the security scans only
+```
+
+The security scans are gitleaks (no keys or passwords committed) and OSV-Scanner (known
+vulnerabilities in the lockfiles). It downloads both at the versions CI uses and checks their
+SHA-256 sums. It also runs cargo-deny and zizmor when you have them installed. To run the security
+scans on every push, turn on the repo's hook once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+CI runs the same checks on every pull request, and a pull request can't merge into `main` until the security checks pass.
+
 1. Keep each PR to one change, with a description of what it does and how you tested it.
 2. Update the docs in `site/` when behavior changes.
 3. Changes that touch how values are stored, shown, redacted or handed to agents get extra review.

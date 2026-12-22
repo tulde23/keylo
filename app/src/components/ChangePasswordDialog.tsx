@@ -4,7 +4,7 @@
 // the old one back if the site didn't take it.
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, Check, Copy, ExternalLink, RefreshCw } from "lucide-react";
+import { AlertTriangle, Check, Copy, ExternalLink, RefreshCw, KeyRound } from "lucide-react";
 import { Modal, useToast } from "./ui";
 import { api, type AccountKindInfo } from "../api";
 import type { Run } from "../App";
@@ -99,7 +99,7 @@ export default function ChangePasswordDialog({ name, why, next, run, onFixed, on
   );
 
   return (
-    <Modal title={`Change your ${title} password`} onClose={close} footer={footer}>
+    <Modal icon={KeyRound} title={`Change your ${title} password`} onClose={close} footer={footer}>
       <div className="cp">
         {why && step < 4 && <p className="cp-why"><AlertTriangle size={15} aria-hidden /> {why}</p>}
         {step < 4 && (

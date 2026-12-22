@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Compass, Frame, Globe, Link2, Unlink } from "lucide-react";
+import { Compass, Frame, Globe, Link2, Unlink, Monitor, Puzzle } from "lucide-react";
 import { api, timeAgo, type BrowserFrameTrust, type BrowserLink, type BrowserStatus } from "../api";
 import type { Run } from "../App";
 import { IS_MAC, useToast } from "./ui";
+import Loading from "./Loading";
 
 /**
  * Settings → Browser: the browsers linked to Keylo (with Unlink), sign-in frames from other sites you
@@ -80,7 +81,7 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
       <section className="card">
         <div className="card-header">
           <div>
-            <h2>Linked browsers</h2>
+            <h2><Link2 size={18} aria-hidden /> Linked browsers</h2>
             <p className="muted">
               The Keylo extension fills your logins in Chrome, Edge, Brave and Firefox{IS_MAC ? ", and in Safari" : ""}. It offers a login only on the site it's saved
               for, fills only when you click, and asks Keylo each time. Keylo asks for {verifierName} when it's locked. Each
@@ -88,7 +89,7 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
             </p>
           </div>
         </div>
-        {links === null ? null : links.length === 0 ? (
+        {links === null ? <Loading inline /> : links.length === 0 ? (
           <p className="muted">No browser is linked yet. Click the Keylo button in your browser's toolbar to link it.</p>
         ) : (
           <ul className="key-list">
@@ -108,7 +109,7 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
 
       {frames.length > 0 && (
         <section className="card">
-          <h2>Sign-in frames from other sites</h2>
+          <h2><Frame size={18} aria-hidden /> Sign-in frames from other sites</h2>
           <p className="muted">
             Some pages show a sign-in form from another site, in a frame. Keylo asks before it fills one. You said not to
             ask for these:
@@ -129,9 +130,9 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
       )}
 
       <section className="card">
-        <h2>Browsers on this computer</h2>
+        <h2><Monitor size={18} aria-hidden /> Browsers on this computer</h2>
         <p className="muted">Keylo sets these up when it starts, so the extension can reach it. You can turn one off here.</p>
-        {browsers === null ? null : shown.length === 0 && !IS_MAC ? (
+        {browsers === null ? <Loading inline /> : shown.length === 0 && !IS_MAC ? (
           <p className="muted">No supported browser was found.</p>
         ) : (
           <ul className="key-list">
@@ -164,7 +165,7 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
       </section>
 
       <section className="card">
-        <h2>Adding the extension</h2>
+        <h2><Puzzle size={18} aria-hidden /> Adding the extension</h2>
         {IS_MAC && (
           <p className="muted">
             <strong>Safari:</strong> open Safari's <em>Settings</em>, choose <em>Extensions</em> and turn on Keylo. Then click the

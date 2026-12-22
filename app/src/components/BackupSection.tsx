@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { ArchiveRestore, ArrowLeftRight, Check, Eye, EyeOff, FileDown, FileUp, HardDriveDownload, KeyRound, Laptop, LockKeyhole, Printer, Wand2 } from "lucide-react";
+import { ArchiveRestore, ArrowLeftRight, Check, Eye, EyeOff, FileDown, FileUp, HardDriveDownload, KeyRound, Laptop, LockKeyhole, Printer, Wand2, AlertTriangle, ShieldCheck } from "lucide-react";
 import { api, type BackupPreview, type CategorySummary, type ExportFormat, type PasswordExport } from "../api";
+import CategoryDropdown from "./CategoryDropdown";
 import PasswordImportDialog from "./PasswordImportDialog";
 import { PaperExportDialog } from "./PaperExport";
 import type { Run } from "../App";
@@ -117,7 +118,7 @@ export function BackupDialog({ path, run, onClose }: { path: string; run: Run; o
   };
 
   return (
-    <Modal title="Back up Keylo" onClose={onClose}
+    <Modal icon={ShieldCheck} title="Back up Keylo" onClose={onClose}
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button primary" disabled={busy || password.length < 10 || again !== password} onClick={create}>
@@ -203,7 +204,7 @@ function PasswordExportDialog({ categories, run, onClose }: { categories: Catego
 
   if (result) {
     return (
-      <Modal title="Exported" onClose={onClose} footer={<button className="button primary" onClick={onClose}>Done</button>}>
+      <Modal icon={FileUp} title="Exported" onClose={onClose} footer={<button className="button primary" onClick={onClose}>Done</button>}>
         <p>Exported {plural(result.exported, "secret")} to <span className="mono small-text">{result.path}</span>.</p>
         <p>Left out:</p>
         <ul className="import-results">{result.skipped.map((s) => <li key={s.name}><strong>{s.name}</strong>: {s.reason}</li>)}</ul>
@@ -215,7 +216,7 @@ function PasswordExportDialog({ categories, run, onClose }: { categories: Catego
   }
 
   return (
-    <Modal title="Export passwords" onClose={onClose}
+    <Modal icon={FileUp} title="Export passwords" onClose={onClose} wide
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button primary" disabled={busy || !ready} onClick={save}>{busy ? (keepass ? "Encrypting…" : "Exporting…") : "Export…"}</button>
@@ -233,13 +234,10 @@ function PasswordExportDialog({ categories, run, onClose }: { categories: Catego
             </button>
           ))}
         </div>
-        <label className="form-row">
+        <div className="form-row">
           <span>Secrets</span>
-          <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Which secrets">
-            <option value="">All secrets</option>
-            {categories.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
-          </select>
-        </label>
+          <CategoryDropdown value={category} onChange={setCategory} categories={categories} noneLabel="All secrets" allowCreate={false} />
+        </div>
         {keepass ? (
           <>
             <label className="form-row">
@@ -309,7 +307,7 @@ function RestoreDialog({ path, run, onClose, onRestored }: { path: string; run: 
 
   if (errors) {
     return (
-      <Modal title="Restored, with problems" onClose={onClose} footer={<button className="button primary" onClick={onClose}>Done</button>}>
+      <Modal icon={AlertTriangle} title="Restored, with problems" onClose={onClose} footer={<button className="button primary" onClick={onClose}>Done</button>}>
         <p>These secrets couldn't be restored:</p>
         <ul className="import-results">{errors.map((e) => <li key={e}>{e}</li>)}</ul>
       </Modal>
@@ -318,7 +316,7 @@ function RestoreDialog({ path, run, onClose, onRestored }: { path: string; run: 
 
   if (!preview) {
     return (
-      <Modal title="Restore a backup" onClose={close}
+      <Modal icon={ArchiveRestore} title="Restore a backup" onClose={close}
         footer={<>
           <button className="button" onClick={close}>Cancel</button>
           <button className="button primary" disabled={busy || !password} onClick={open}>{busy ? "Decrypting…" : "Open"}</button>
@@ -337,7 +335,7 @@ function RestoreDialog({ path, run, onClose, onRestored }: { path: string; run: 
 
   const fresh = preview.secrets - preview.existing;
   return (
-    <Modal title="Restore a backup" onClose={close}
+    <Modal icon={ArchiveRestore} title="Restore a backup" onClose={close}
       footer={<>
         <button className="button" onClick={close}>Cancel</button>
         <button className="button primary" disabled={busy || (fresh === 0 && !overwrite)} onClick={restore}>{busy ? "Restoring…" : "Restore"}</button>

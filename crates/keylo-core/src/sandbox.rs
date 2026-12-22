@@ -635,7 +635,7 @@ pub fn bwrap_command(
     protect: &[String],
 ) -> Vec<String> {
     let guard = WriteGuard { protect: protect.to_vec(), data_dir: pin_dir.map(str::to_string), ..WriteGuard::default() };
-    bwrap_command_guarded(bwrap, home, inner, shares, hide_secrets, unshare_net, bind_socket, probe, &guard, &[])
+    bwrap_command_guarded(bwrap, home, inner, shares, hide_secrets, unshare_net, bind_socket.as_slice(), probe, &guard, &[])
 }
 
 /// [`bwrap_command`] with the full [`WriteGuard`], plus files to `mask`: each is replaced by an empty
@@ -654,7 +654,7 @@ pub fn bwrap_command_guarded(
     shares: &[String],
     hide_secrets: bool,
     unshare_net: bool,
-    bind_socket: Option<&str>,
+    bind_sockets: &[&str],
     probe: &dyn Fn(&str) -> Option<(String, bool)>,
     guard: &WriteGuard,
     mask: &[String],
@@ -722,8 +722,9 @@ pub fn bwrap_command_guarded(
     if unshare_net {
         push(&["--unshare-net"]);
     }
-    // Bind the proxy socket in AFTER the /tmp tmpfs so it isn't masked (bwrap creates parent dirs).
-    if let Some(sock) = bind_socket {
+    // Bind the sockets in (the egress proxy's, the SSH agent's) AFTER the /tmp tmpfs so they aren't
+    // masked (bwrap creates parent dirs).
+    for sock in bind_sockets {
         push(&["--bind", sock, sock]);
     }
     push(&["--"]);
@@ -1103,7 +1104,7 @@ mod shield_tests {
         let lock_dir = "/home/me/.local/share/Keylo/sandbox-locks".to_string();
         let mask = "/home/me/.local/share/Keylo/sandbox-locks/abc.probe".to_string();
         let guard = WriteGuard { protect: vec![lock_dir.clone()], ..WriteGuard::default() };
-        let argv = bwrap_command_guarded("/usr/bin/bwrap", "/home/me", &["sh".into()], &[], false, false, None, &probe, &guard, std::slice::from_ref(&mask));
+        let argv = bwrap_command_guarded("/usr/bin/bwrap", "/home/me", &["sh".into()], &[], false, false, &[], &probe, &guard, std::slice::from_ref(&mask));
         let ro = argv.windows(3).position(|w| w[0] == "--ro-bind" && w[2] == lock_dir).expect("lock dir read-only");
         let masked = argv.windows(3).position(|w| w[0] == "--ro-bind" && w[1] == "/dev/null" && w[2] == mask).expect("probe masked");
         assert!(ro < masked, "the mask must come after the folder's read-only bind");
@@ -1358,7 +1359,7 @@ mod shield_tests {
             data_dir: Some("/home/me/.local/share/Keylo".to_string()),
             data_writable: ["/home/me/.local/share/Keylo/audit.log", "/home/me/.local/share/Keylo/logs", "/home/me/.local/share/Keylo/keylo.db-wal"].map(String::from).to_vec(),
         };
-        let argv = bwrap_command_guarded("/usr/bin/bwrap", "/home/me", &["sh".into()], &[], true, false, None, &probe, &guard, &[]);
+        let argv = bwrap_command_guarded("/usr/bin/bwrap", "/home/me", &["sh".into()], &[], true, false, &[], &probe, &guard, &[]);
         let has3 = |a: &str, b: &str, c: &str| argv.windows(3).any(|w| w[0] == a && w[1] == b && w[2] == c);
         let pos = |a: &str, b: &str| argv.windows(2).position(|w| w[0] == a && w[1] == b).unwrap();
         // Pins: bound onto themselves (mount points can't be renamed), after $HOME, before the rest.

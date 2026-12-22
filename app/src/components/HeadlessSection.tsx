@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { AlertTriangle, CheckCircle2, Check, Copy, Folder, KeyRound, Monitor, Plus, RefreshCw, Search, Server, TerminalSquare, Trash2, UploadCloud } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Check, Copy, Folder, KeyRound, Monitor, Plus, RefreshCw, Search, Server, TerminalSquare, Trash2, UploadCloud, Upload } from "lucide-react";
 import { api, message, type HeadlessEntry, type HeadlessPublishResult, type HeadlessSsh, type HeadlessState, type HeadlessStatus, type Secret } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast } from "./ui";
+import Loading from "./Loading";
 
 type Tone = "ok" | "warn" | "bad" | "idle";
 
@@ -52,7 +53,7 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
     return () => { stopData.then((f) => f()); stopSync.then((f) => f()); };
   }, [load, toast]);
 
-  if (!status) return null;
+  if (!status) return <Loading />;
 
   const saved: Where | null = status.ssh ? "server" : status.target ? "folder" : status.localTarget ? "machine" : null;
   const shown = where ?? saved;
@@ -451,7 +452,7 @@ function AddDialog({ secrets, chosen, chosenFolders, run, onClose, onAdded }: {
   };
 
   return (
-    <Modal title="Add to headless access" onClose={onClose} wide
+    <Modal icon={TerminalSquare} title="Add to headless access" onClose={onClose} wide
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button primary" disabled={picked.length === 0 || busy} onClick={add}>
@@ -535,7 +536,7 @@ function PublishDialog({ creating: first, count, place, verifierName, onClose, o
   };
 
   return (
-    <Modal title={`Publish ${count} secret${count === 1 ? "" : "s"} to ${place}`} onClose={onClose}
+    <Modal icon={Upload} title={`Publish ${count} secret${count === 1 ? "" : "s"} to ${place}`} onClose={onClose}
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button primary" disabled={!ready || busy} onClick={go}>{busy ? "Publishing…" : "Publish"}</button>

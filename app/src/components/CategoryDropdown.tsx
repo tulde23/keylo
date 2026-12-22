@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronDown, Folder, Plus, Search, X } from "lucide-react";
 import type { CategorySummary } from "../api";
 import { leaf, segments } from "../categoryTree";
 import { IconTile } from "./ui";
+import { floatingStyle, useFloating } from "./Select";
 
 type Row =
   | { kind: "category"; name: string; icon: string | null; color: string | null; count: number | null; depth: number; isNew?: boolean }
@@ -27,16 +29,16 @@ const parentOf = (path: string) => segments(path).slice(0, -1).join(" / ");
  * filter by typing. "Create …" adds what was typed when nothing matches; the last row clears it.
  * Arrow keys, Enter and Esc work; Esc closes the list only.
  */
-export default function CategoryDropdown({ value, onChange, categories, noneLabel = "None" }: {
+export default function CategoryDropdown({ value, onChange, categories, noneLabel = "None", allowCreate = true }: {
   value: string;
   onChange: (category: string) => void;
   categories: CategorySummary[];
   /** What no category means here: "None", or e.g. "From subfolders" when importing. */
   noneLabel?: string;
+  /** Offer to make a new folder (off where only existing folders make sense, such as choosing what to export). */
+  allowCreate?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  // Open upward when there isn't room below (the field near the bottom of a panel).
-  const [up, setUp] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   // When set, a typed name creates a sub-category under this path instead of a top-level one.
@@ -44,6 +46,9 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  const place = useFloating(root, panel, open, close, { minWidth: 260 });
 
   const chosen = categories.find((c) => same(c.name, value));
 
@@ -61,14 +66,17 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
       .sort((a, b) => byPath(a.name, b.name))
       .filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()));
     const createPath = subParent ? `${subParent}/${q}` : q;
-    if (q && !categories.some((c) => same(c.name, createPath)) && !(value && same(value, createPath))) all.unshift({ kind: "create", name: q });
+    if (allowCreate && q && !categories.some((c) => same(c.name, createPath)) && !(value && same(value, createPath))) all.unshift({ kind: "create", name: q });
     all.push({ kind: "none" });
     return all;
-  }, [categories, query, value, chosen, subParent]);
+  }, [categories, query, value, chosen, subParent, allowCreate]);
 
   useEffect(() => {
     if (!open) return;
-    const down = (e: MouseEvent) => root.current && !root.current.contains(e.target as Node) && setOpen(false);
+    const down = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!root.current?.contains(t) && !panel.current?.contains(t)) setOpen(false);
+    };
     window.addEventListener("mousedown", down);
     return () => window.removeEventListener("mousedown", down);
   }, [open]);
@@ -85,8 +93,6 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
     setSubParent(null);
     const i = rows.findIndex((r) => (r.kind === "category" && same(r.name, value)) || (r.kind === "none" && !value));
     setActive(Math.max(0, i));
-    const box = root.current?.getBoundingClientRect();
-    setUp(!!box && window.innerHeight - box.bottom < 380 && box.top > window.innerHeight - box.bottom);
     setOpen(true);
   };
   const choose = (r: Row) => {
@@ -128,13 +134,13 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
         </span>
         <ChevronDown size={16} className="muted" />
       </button>
-      {open && (
-        <div className={`type-dropdown-list${up ? " up" : ""}`}>
+      {open && place && createPortal(
+        <div ref={panel} className="type-dropdown-list floating" style={floatingStyle(place)}>
           <div className="dropdown-search">
             <Search size={14} className="muted" />
             <input ref={search} autoFocus value={query} onChange={(e) => setQuery(e.target.value)} maxLength={64}
-              placeholder={subParent ? `Name a subfolder of “${leaf(subParent)}”` : "Find or create a folder"}
-              aria-label="Find or create a folder" spellCheck={false} />
+              placeholder={subParent ? `Name a subfolder of “${leaf(subParent)}”` : allowCreate ? "Find or create a folder" : "Find a folder"}
+              aria-label={allowCreate ? "Find or create a folder" : "Find a folder"} spellCheck={false} />
           </div>
           {subParent && (
             <div className="dropdown-subparent">
@@ -169,7 +175,7 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
                     {r.kind === "none" && <span className="muted">{noneLabel}</span>}
                   </span>
                   {r.kind === "category" && r.count !== null && <small className="muted">{r.count}</small>}
-                  {r.kind === "category" && (
+                  {r.kind === "category" && allowCreate && (
                     <button type="button" className="dropdown-addsub" title={`Add a subfolder under ${leaf(r.name)}`}
                       aria-label={`Add subfolder under ${r.name}`}
                       onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); addSubUnder(r.name); }}>
@@ -181,7 +187,8 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
               );
             })}
           </ul>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

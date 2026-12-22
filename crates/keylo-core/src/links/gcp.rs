@@ -143,6 +143,14 @@ impl Gcp {
 }
 
 impl VaultProvider for Gcp {
+    fn program(&self) -> &'static str {
+        "gcloud"
+    }
+
+    fn not_installed(&self) -> String {
+        not_installed()
+    }
+
     fn id(&self) -> &'static str {
         "gcp"
     }

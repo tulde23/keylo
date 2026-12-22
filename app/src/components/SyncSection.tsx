@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { AlertTriangle, CheckCircle2, Clock, Copy, FolderOpen, FolderSync, GitMerge, KeyRound, Laptop, LockKeyhole, LogOut, MonitorSmartphone, Plus, QrCode, RefreshCw, RotateCcw, ShieldCheck, Smartphone, Trash2, UserCheck, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Copy, FolderOpen, FolderSync, GitMerge, KeyRound, Laptop, LockKeyhole, LogOut, MonitorSmartphone, Plus, QrCode, RefreshCw, RotateCcw, ShieldCheck, Smartphone, Trash2, UserCheck, XCircle, Info, ArchiveRestore } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { api, message, timeAgo, type PendingDeletions, type SyncDevice, type SyncReport, type SyncStatus } from "../api";
 import type { Run } from "../App";
@@ -239,7 +239,7 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
       <section className="card">
         <div className="card-header">
           <div>
-            <h2>Devices</h2>
+            <h2><MonitorSmartphone size={18} aria-hidden /> Devices</h2>
             <p className="muted small-text">{approved} device{approved === 1 ? "" : "s"} share this vault.</p>
           </div>
           {trusted && <button className="button primary" onClick={() => setDialog("code")}><Plus size={16} /> Add a device</button>}
@@ -307,7 +307,7 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
 
 
       {target?.action === "approve" && (
-        <Modal title={`Approve ${target.device.name}?`} onClose={() => setTarget(null)}
+        <Modal icon={MonitorSmartphone} title={`Approve ${target.device.name}?`} onClose={() => setTarget(null)}
           footer={<>
             <button className="button" onClick={() => setTarget(null)}>Cancel</button>
             <button className="button danger" onClick={() => setTarget({ ...target, action: "remove" })}>Turn down…</button>
@@ -324,7 +324,7 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
         </Modal>
       )}
       {target?.action === "remove" && (
-        <Modal title={`${target.device.standing === "waiting" ? "Turn down" : "Remove"} ${target.device.name}?`} onClose={() => setTarget(null)}
+        <Modal icon={MonitorSmartphone} danger title={`${target.device.standing === "waiting" ? "Turn down" : "Remove"} ${target.device.name}?`} onClose={() => setTarget(null)}
           footer={<>
             <button className="button" onClick={() => setTarget(null)}>Cancel</button>
             <button className="button danger-fill" onClick={() => forget(target.device)}>
@@ -351,7 +351,7 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
         }} />
       )}
       {dialog === "restore" && (
-        <Modal title="Restore the deleted secrets?" onClose={() => setDialog(null)}
+        <Modal icon={ArchiveRestore} title="Restore the deleted secrets?" onClose={() => setDialog(null)}
           footer={<>
             <button className="button" onClick={() => setDialog(null)}>Cancel</button>
             <button className="button primary" onClick={async () => {
@@ -371,7 +371,7 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
       )}
       {dialog === "code" && <CodeDialog run={run} verifierName={verifierName} onClose={() => setDialog(null)} />}
       {dialog === "leave" && (
-        <Modal title="Stop syncing on this device?" onClose={() => setDialog(null)}
+        <Modal icon={FolderSync} danger title="Stop syncing on this device?" onClose={() => setDialog(null)}
           footer={<>
             <button className="button" onClick={() => setDialog(null)}>Cancel</button>
             <button className="button danger-fill" onClick={async () => {
@@ -405,7 +405,7 @@ function HowSyncWorks() {
   ];
   return (
     <section className="card how-keys">
-      <h2>How sync works</h2>
+      <h2><Info size={18} aria-hidden /> How sync works</h2>
       <div className="how-keys-facts four">
         {facts.map((f) => (
           <div key={f.title} className="how-keys-fact">
@@ -449,7 +449,7 @@ function SetUpDialog({ mode, run, onClose, onDone }: {
   };
 
   return (
-    <Modal title={mode === "create" ? "Start syncing" : "Join another device"} onClose={onClose}
+    <Modal icon={FolderSync} title={mode === "create" ? "Start syncing" : "Join another device"} onClose={onClose}
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button primary" disabled={!ready || busy} onClick={go}>
@@ -540,7 +540,7 @@ function CodeDialog({ run, verifierName, onClose }: { run: Run; verifierName: st
     if (c) setCode(c);
   };
   return (
-    <Modal title="Add a device" onClose={onClose} wide
+    <Modal icon={MonitorSmartphone} title="Add a device" onClose={onClose} wide
       footer={<button className="button primary" onClick={onClose}>Done</button>}>
       <ol className="add-device-steps">
         <li><span>1</span><div><strong>On the other device, open Keylo</strong><small className="muted">Go to Settings → Sync → Join another device.</small></div></li>
@@ -593,7 +593,7 @@ function BackupPasswordDialog({ run, verifierName, onClose }: { run: Run; verifi
     if (p) setPassword(p);
   };
   return (
-    <Modal title="Password for copies of deleted secrets" onClose={onClose}
+    <Modal icon={LockKeyhole} title="Password for copies of deleted secrets" onClose={onClose}
       footer={<button className="button primary" onClick={onClose}>Done</button>}>
       <p className="muted">
         Before sync deletes secrets on every device, each device saves a copy of them in the sync-backups folder in its own
@@ -652,7 +652,7 @@ function DeleteMissingDialog({ verifierName, onClose, onDone }: {
   const missingCopies = pending ? pending.count - pending.recoverable : 0;
 
   return (
-    <Modal title="Delete these secrets on every device?" onClose={onClose} wide
+    <Modal icon={Trash2} danger title="Delete these secrets on every device?" onClose={onClose} wide
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button danger-fill" disabled={!pending || n === 0 || busy} onClick={go}>

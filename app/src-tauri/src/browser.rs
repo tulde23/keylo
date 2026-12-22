@@ -484,11 +484,7 @@ fn status(app: &AppHandle, r: &HostRequest) -> Value {
 
 /// Brings Keylo's window to the front (for a prompt, or a link request).
 fn show_window(app: &AppHandle) -> Option<WebviewWindow> {
-    let w = app.get_webview_window("main")?;
-    let _ = w.unminimize();
-    let _ = w.show();
-    let _ = w.set_focus();
-    Some(w)
+    crate::commands::bring_forward(app)
 }
 
 fn link(app: &AppHandle, r: &HostRequest) -> Value {

@@ -36,10 +36,11 @@ function brighten(hex: string, k: number): string {
   return `#${ch(1)}${ch(3)}${ch(5)}`;
 }
 
-function Mark() {
+/** The animated mark: the splash's, and the loading indicator's (Loading.tsx) at a smaller size. */
+export function Mark({ className = "vi-mark" }: { className?: string }) {
   const id = "vi" + useId().replace(/[^A-Za-z0-9_-]/g, "");
   return (
-    <svg className="vi-mark" viewBox="0 0 256 256" aria-hidden="true">
+    <svg className={className} viewBox="0 0 256 256" aria-hidden="true">
       <defs>
         <linearGradient id={`${id}s`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#fff" stopOpacity={0.2} />

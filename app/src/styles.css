@@ -51,6 +51,9 @@ button { font: inherit; color: inherit; }
 h1, h2, h3, h4 { margin: 0; font-weight: 600; }
 h1 { font-size: 20px; }
 h2 { font-size: 15px; }
+/* A section heading's glyph: the accent color, on the text's line. Zero specificity (:where), so a
+   heading that colors its own glyph (a critical card's red) keeps it. */
+:where(h2, h3) > svg:first-child { color: var(--accent); flex: none; vertical-align: -0.2em; }
 code, .mono { font-family: "Cascadia Mono", "SF Mono", Consolas, monospace; font-size: 13px; font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
 .muted { color: var(--muted); }
 .small-text { font-size: 12px; }
@@ -320,7 +323,11 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
 /* Security reads like a document, Activity's table included: one width for its tabs and pages. */
 /* Lines of text stay readable (about 70 characters), however wide the window. */
 .page p, .settings-content p, .card p { max-width: 72ch; }
-.settings-content > :where(:not(.drawer-backdrop, .modal-backdrop)) { width: 100%; max-width: 880px; }
+/* Settings and Security share one width, set at the left: room for tables and rows of cards, without
+   stretching them across a wide window. Moving between the two, the content ends at the same edge. */
+:root { --content-width: 1120px; }
+.settings-content > :where(:not(.drawer-backdrop, .modal-backdrop)) { width: 100%; max-width: var(--content-width); }
+.security-view > .page > :where(:not(.drawer-backdrop, .modal-backdrop)) { max-width: var(--content-width); align-self: flex-start; }
 
 /* Activity's cards over its table. */
 .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
@@ -621,9 +628,36 @@ select {
 .link-search input { flex: 1; border: none; background: transparent; padding: 8px 0; outline: none; }
 .link-search .button { margin: 3px; }
 .link-results { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; }
-.link-results li { display: flex; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
-.link-results li:hover { background: var(--hover, color-mix(in srgb, var(--text) 6%, transparent)); }
-.link-results li.active { background: var(--accent-soft); }
+/* In the Link from a vault panel the results fill the height left under the search, and scroll
+   there, so the search box and the details below stay in view. */
+.drawer-body:has(> .link-results) { display: flex; flex-direction: column; }
+.drawer-body:has(> .link-results) > * { flex: none; }
+.drawer-body:has(> .link-results) > .link-results { flex: 1 1 auto; min-height: 240px; max-height: none; }
+.link-results li[role="option"] { display: flex; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
+.link-results li[role="option"]:hover { background: var(--hover, color-mix(in srgb, var(--text) 6%, transparent)); }
+.link-results li[role="option"].active { background: var(--accent-soft); }
+.link-results ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+/* The vault picker: each vault's tile, its name, and on a second line whether it's ready. */
+.vault-dd-item { align-items: flex-start; padding-top: 8px; padding-bottom: 8px; }
+.vault-dd-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.vault-dd-status { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-dd-item.unavailable { cursor: not-allowed; }
+.vault-dd-item.unavailable .dropdown-leaf { color: var(--muted); }
+.vault-dd-item.unavailable .secret-icon { opacity: .55; }
+/* Link or import: the folder heads stay put while their items scroll. */
+.lp-mode-note { margin: 6px 0 4px; }
+.lp-results-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 10px; border-bottom: 1px solid var(--border); }
+.lp-group + .lp-group { margin-top: 6px; }
+.lp-group-head { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: 6px 10px 4px; border-bottom: 1px solid var(--border); }
+.lp-check-row { display: inline-flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.lp-check-row .check-box.on svg { display: block; }
+.lp-importing { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 40px 12px; }
+.lp-importing .loading { padding: 0; }
+.lp-importing .loading .muted { color: var(--text); font-size: 16px; font-weight: 600; }
+.lp-importing progress { width: min(360px, 100%); height: 8px; accent-color: var(--accent); }
+.lp-importing-item { margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-result-head { display: flex; align-items: center; gap: 6px; font-size: 14px; margin: 16px 0 6px; }
+.lp-result-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .check-box { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--border); display: grid; place-items: center; flex: none; }
 .check-box.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .link-details { margin-bottom: 4px; }
@@ -644,8 +678,10 @@ select {
   background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow);
   animation: slide-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.drawer-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.drawer-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--border); background: var(--panel-head); }
 .drawer-header h2 { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawer-title-icon { color: var(--accent); flex: none; vertical-align: -3px; margin-right: 8px; }
+.drawer-title-icon.danger { color: var(--danger); }
 .drawer-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px 24px; }
 .drawer-footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border); }
 .drawer-confirm { margin-right: auto; font-weight: 600; }
@@ -678,10 +714,32 @@ select {
 .conflict-both { margin-top: 10px; }
 .modal { width: min(460px, 100%); max-height: 90vh; display: flex; flex-direction: column; background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); }
 .modal-wide { width: min(620px, 100%); }
-.modal-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 8px; }
+.modal-header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--border); background: var(--panel-head); border-radius: 14px 14px 0 0; }
 .modal-header h2 { font-size: 17px; }
-.modal-body { padding: 8px 18px 16px; overflow-y: auto; }
+/* A panel's or dialog's title sits on a faint band of its own, set off from what's under it. */
+:root { --panel-head: color-mix(in srgb, var(--text) 4%, var(--surface)); }
+.modal-body { padding: 16px 18px; overflow-y: auto; line-height: 1.55; }
 .modal-body p { margin: 0 0 12px; }
+/* Dialogs explain things; muted text there is a step brighter than elsewhere so it stays easy to read. */
+.modal-body .muted { color: color-mix(in srgb, var(--text) 62%, var(--muted)); }
+.pm-sources { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 6px; }
+
+/* Where to choose a file: dashed, with what it takes and the buttons that open the picker. */
+.drop-zone { display: flex; align-items: center; gap: 14px; margin: 12px 0; padding: 18px; border: 1.5px dashed var(--border); border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 2%, transparent); transition: border-color 120ms, background 120ms; }
+.drop-zone.compact { padding: 10px 12px; }
+.drop-zone-icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+.drop-zone-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.drop-zone-actions { flex: none; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 520px) { .drop-zone { flex-wrap: wrap; } }
+
+/* A chosen file: its name, the folder it's in, and Remove. */
+.chosen-file { display: flex; align-items: center; gap: 10px; margin: 12px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); min-width: 0; }
+.chosen-file-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
+.chosen-file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.chosen-file-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chosen-files { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.chosen-files .chosen-file { margin: 0; }
 .modal-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); }
 .toasts { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 20; }
 .toast { padding: 10px 16px; border-radius: 9px; background: #2a2a31; color: #fff; box-shadow: var(--shadow); max-width: 520px; }
@@ -788,6 +846,17 @@ select {
 @keyframes vi-facet { 0% { opacity: 0; } 10.4% { opacity: 1; } 20.8%, 100% { opacity: 0; } }
 @keyframes vi-sheen { 0% { opacity: 0; transform: translateX(0); } 5.8% { opacity: 0.85; } 29% { opacity: 0; transform: translateX(380px); } 100% { opacity: 0; transform: translateX(380px); } }
 @keyframes vi-words { to { opacity: 1; transform: none; } }
+/* The loading indicator (components/Loading.tsx): the splash's mark, small, over a glow that keeps pulsing. */
+.loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 48px 16px; text-align: center; }
+.loading-inline { flex-direction: row; justify-content: flex-start; gap: 10px; padding: 6px 0; }
+.loading-mark { position: relative; display: grid; place-items: center; width: 48px; height: 48px; flex: none; }
+.loading-inline .loading-mark { width: 22px; height: 22px; }
+.loading-svg { width: 100%; height: 100%; }
+.loading-glow { position: absolute; inset: -45%; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 50%, transparent) 0%, color-mix(in srgb, var(--accent) 12%, transparent) 55%, transparent 72%);
+  animation: loading-glow 2.4s ease-in-out infinite; }
+@keyframes loading-glow { 0%, 100% { opacity: 0.3; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .loading-glow, .loading .vi-click, .loading .vi-key, .loading .vi-facet, .loading .vi-sheen { animation: none; } .loading-glow { opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) {
   .vi-aurora, .vi-grain, .vi-glow, .vi-click, .vi-key, .vi-facet, .vi-sheen, .vi-words { animation: none; }
   .vi-aurora { opacity: 0.9; }
@@ -863,7 +932,7 @@ select {
 .type-dropdown-button:hover { border-color: var(--accent); }
 .type-dropdown-button span { flex: 1; font-weight: 600; }
 /* The folder picker's empty-folder icon keeps its size, so "None" sits left beside it as in Type. */
-.type-dropdown-button .dropdown-none-icon, .type-dropdown-button .secret-icon { flex: none; }
+.type-dropdown-button .dropdown-none-icon, .type-dropdown-button .secret-icon, .type-dropdown-button .app-tile { flex: none; }
 .type-dropdown-list { position: absolute; top: calc(100% + 4px); left: 0; right: 0; min-width: 240px; z-index: 5; margin: 0; padding: 6px; list-style: none; max-height: 340px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
 .type-dropdown-list ul { list-style: none; margin: 0; padding: 0; }
 .type-dropdown-group { padding: 8px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
@@ -880,6 +949,17 @@ select {
 .type-dropdown-item.none-row { margin-top: 4px; border-top: 1px solid var(--border); border-radius: 0 0 7px 7px; }
 .type-dropdown-item small { font-size: 12px; }
 .type-dropdown-list.up { top: auto; bottom: calc(100% + 4px); }
+/* A list drawn in a layer over the page (dialogs and panels included), placed by useFloating. */
+.type-dropdown-list.floating, .ui-select-list { z-index: 300; min-width: 0; }
+.ui-select { position: relative; min-width: 0; }
+.ui-select-button { justify-content: space-between; }
+.ui-select-button:disabled { opacity: .6; cursor: not-allowed; }
+.ui-select-button:disabled:hover { border-color: var(--border); }
+.ui-select-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500 !important; }
+.ui-select.compact .ui-select-button { height: 32px; padding: 0 8px 0 10px; font-size: 13px; }
+.ui-select-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ui-select-text small { font-size: 12px; }
+.ui-select-item.disabled { cursor: not-allowed; opacity: .5; }
 
 /* ------------------------------------------------------------------ access key scope */
 .scope-summary { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); }
@@ -1287,6 +1367,9 @@ select {
 
 /* the New sandbox launcher */
 .modal-wide:has(.launcher) { width: min(760px, 100%); }
+/* Export: the three formats side by side. */
+.modal-wide:has(.export-formats) { width: min(820px, 100%); }
+.modal-wide .export-formats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .launcher { display: flex; flex-direction: column; gap: 16px; padding-top: 6px; }
 .launcher .form-row { display: flex; flex-direction: column; gap: 6px; }
 .launcher .form-row > span:first-child { font-weight: 600; font-size: 13px; }
@@ -1426,7 +1509,7 @@ select {
 .activity-search { flex: 1 1 260px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .activity-search:focus-within { border-color: var(--accent); }
 .activity-search input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; color: var(--text); font: inherit; font-size: 13.5px; }
-.activity-select { height: 32px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); padding: 0 8px; font: inherit; font-size: 13px; max-width: 200px; }
+.activity-select { min-width: 150px; max-width: 200px; }
 .activity-toolbar-end { margin-left: auto; }
 .activity-group { display: flex; align-items: center; gap: 6px; }
 .activity-summary { flex: none; display: flex; flex-direction: column; gap: 14px; padding: 16px 18px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
@@ -1665,9 +1748,24 @@ body.dragging-secrets .folder-rail .frow:not(.drop-over) { outline: 1px dashed c
 .res-binary { display: inline-flex; align-items: center; gap: 3px; vertical-align: -1px; }
 
 /* ------------------------------------------------------------------ Windows Hello notice */
-.hello-notice { z-index: 1000; }
-.hello-notice-card { flex-direction: row; align-items: center; gap: 14px; padding: 18px 20px; }
+/* What a Windows Hello prompt is for: at the top of the window, clear of the Windows Security dialog
+   in the middle of the screen; it stays a few seconds after, saying how it went. */
+.hello-notice { position: fixed; inset: 0; z-index: 1000; display: flex; justify-content: center; align-items: flex-start; padding-top: 64px; pointer-events: none; }
+.hello-notice.open { background: rgba(0, 0, 0, 0.35); pointer-events: auto; }
+/* Only the outcome (Hello showed the text itself): a slimmer note. */
+.hello-notice.after .hello-notice-card { width: min(440px, calc(100% - 32px)); padding: 12px 16px; }
+.hello-notice-card { pointer-events: auto; display: flex; align-items: center; gap: 14px; width: min(520px, calc(100% - 32px)); padding: 16px 20px; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent); box-shadow: var(--shadow); animation: hello-drop 180ms ease-out; }
+.hello-notice-card:not(.open) { cursor: pointer; }
+.hello-notice-card.confirmed { border-left-color: var(--ok); }
+.hello-notice-card.declined { border-left-color: var(--danger); }
+.hello-notice-card strong { display: block; overflow-wrap: anywhere; }
 .hello-notice-card p { margin: 4px 0 0; }
+.hello-notice-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+.hello-notice-card.confirmed .hello-notice-icon { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.hello-notice-card.declined .hello-notice-icon { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+@keyframes hello-drop { from { transform: translateY(-8px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .hello-notice-card { animation: none; } }
 
 /* Settings → Headless access: two numbered steps (where, what) and one Publish action. */
 .hl { --hl-ok: #15803d; --hl-warn: #b45309; --hl-bad: var(--danger); }
@@ -3292,7 +3390,7 @@ button.tag-chip-label:hover { text-decoration: underline; }
 
 /* The folder chooser (CategoryDropdown): a tree. Only the label stretches (the blanket "span: flex 1"
    above also caught icons); each level is indented one 16 px step with a faint guide line per level. */
-.type-dropdown-item .dropdown-none-icon, .type-dropdown-item .secret-icon, .type-dropdown-item .icon-tile { flex: none; }
+.type-dropdown-item .dropdown-none-icon, .type-dropdown-item .secret-icon, .type-dropdown-item .icon-tile, .type-dropdown-item .app-tile { flex: none; }
 .type-dropdown-item.nested { position: relative; padding-left: calc(8px + var(--depth) * 16px); }
 .type-dropdown-item.nested::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; width: calc(var(--depth) * 16px);
   background: repeating-linear-gradient(90deg, transparent 0 8px, var(--border) 8px 9px, transparent 9px 16px); pointer-events: none; }
@@ -3404,4 +3502,25 @@ button.tag-chip-label:hover { text-decoration: underline; }
 /* Settings → SSH agent */
 .ssh-warn { color: #c58a1a; flex: none; }
 .ssh-working { color: var(--accent); flex: none; margin-right: 6px; }
+.ssh-new-key { display: flex; flex-direction: column; gap: 12px; }
+.ssh-public { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 12px; }
+.ssh-public-line { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 8px; background: var(--bg-subtle, color-mix(in srgb, var(--text) 5%, transparent)); }
+.ssh-public-line code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.ssh-key-rows { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.ssh-key-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ssh-key-row > span:first-child { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ssh-config-lines { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; background: var(--bg-subtle, color-mix(in srgb, var(--text) 5%, transparent)); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.card-head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ssh-key-name { font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+
+/* Screen transitions (transition.ts): the screen, or a section's pane, fades out quickly and the new
+   one fades in rising a few pixels. The top bar and side lists stay put; nothing moves with reduced motion. */
+.main { view-transition-name: screen; }
+.settings-content, .security-view > .page { view-transition-name: pane; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-group(screen), ::view-transition-group(pane) { animation-duration: 200ms; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+::view-transition-old(screen), ::view-transition-old(pane) { animation: screen-out 90ms ease-in both; }
+::view-transition-new(screen), ::view-transition-new(pane) { animation: screen-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) 40ms both; }
+@keyframes screen-out { to { opacity: 0; } }
+@keyframes screen-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }

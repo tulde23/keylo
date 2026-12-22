@@ -44,7 +44,8 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
    and your cards, notes and other items. From Bitwarden, export as JSON to bring your passkeys too.
    From KeePass, KeePassXC or KeePassDX, skip this step: Keylo opens the database itself. Other apps
    export a CSV file.
-2. In Keylo, open **Settings → Backup & import → Import passwords**, or drop the file on the window.
+2. In Keylo, open **Settings → Backup & import → Import passwords**, then click **Browse…** and
+   choose the file.
 3. Review what Keylo found, change any choices, then import.
 
 | From | Where to export (menus vary by version) |
@@ -168,7 +169,8 @@ See [Icons for many secrets at once](/docs/organize/#icons-for-many-secrets-at-o
 ## Import files
 
 Turn files into secrets, one per file, named after the file. Use **Import → Files…** or
-**Import → Folder…** in the top bar, or drop files on the window. Keylo spots SSH keys, database
+**Import → Folder…** in the top bar. In the Import panel, use **Add files** and **Add a folder** to
+add more. Keylo spots SSH keys, database
 addresses, API tokens and passwords, and lets you change each name, type and folder before
 importing. An export from a password manager goes to the password import instead, so its logins come
 in one by one. A file whose value you already have under another name is skipped, and the result says

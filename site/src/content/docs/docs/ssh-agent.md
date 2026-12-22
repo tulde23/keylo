@@ -1,24 +1,35 @@
 ---
 title: SSH agent
-description: Use the SSH keys in your Keylo vault for ssh and git. Keylo asks before a program uses a key, names the program, and logs each use. The private keys stay in the vault.
+description: Use the SSH keys in your Keylo vault for ssh and git. Keylo asks before a program uses a key, names the program and the server, limits each key to its servers, and logs each use. The private keys stay in the vault.
 ---
 
 Keylo can be your SSH agent. `ssh`, `git` and other programs that use SSH sign in with the keys in
 your vault, so the private keys don't sit in files in `~/.ssh`. The first time a program uses a key,
-Keylo asks you, with Windows Hello or Touch ID, and names the program. Each use is in **Activity**.
+Keylo asks you, with Windows Hello or Touch ID, and names the program and the server. Each key can be
+limited to the servers it's for, and each use is in **Activity**.
 
 The agent is off until you turn it on. It runs inside the Keylo app, so the app has to be open.
 
 ## Turn it on
 
-1. Save your SSH key in Keylo with the **SSH key** type. Paste the private key, and its passphrase
-   if it has one. You can also import keys from 1Password or Bitwarden.
+1. Make a key with **New SSH key** (below), or save the one you have with the **SSH key** type: paste
+   the private key, and its passphrase if it has one. You can also import keys from 1Password or
+   Bitwarden.
 2. Open **Settings**, then **SSH agent**, and turn on **Use Keylo as my SSH agent**.
 3. Under **Set up**, follow what Keylo lists for your computer. It's different on Windows and on
    macOS and Linux (below).
 4. Try it: `ssh -T git@github.com`, or `git pull` in a repository that uses SSH.
 
 To check from a terminal, run `keylo ssh-agent status`.
+
+## Make a new key
+
+In **Settings**, then **SSH agent**, choose **New SSH key**. Give it a name, and the host it's for if
+you know it, such as `github.com`. Keylo makes an Ed25519 key, or RSA with 4096 bits if a server
+needs RSA, and saves it in your vault. The private key is never shown or written to a file.
+
+Keylo shows the public key with a **Copy** button, and buttons that open the page where you add it on
+GitHub or GitLab. You can copy it again later from the key's details.
 
 ## How it works
 
@@ -72,11 +83,15 @@ even to `ssh`.
 
 ## Which keys it offers
 
-Settings lists every secret of the SSH key type. Next to each one, choose **Offer to SSH** or
-**Don't offer**.
+Settings lists every secret of the SSH key type. Next to each one, choose:
 
-- A key with a **host** filled in is offered until you choose otherwise. You saved it for a server.
-- A key with no host, such as one you imported, isn't offered until you choose.
+- **Offer to SSH**: listed for every connection.
+- **Only for its hosts**: listed only when `ssh` connects to one of the servers the key may sign in
+  to (see the next section). Good for a vault with many keys.
+- **Don't offer**: kept in Keylo, never used for SSH.
+
+A key with a **host** filled in is offered until you choose otherwise: you saved it for a server. A
+key with no host, such as one you imported, isn't offered until you choose.
 
 Offer only the keys you use. `ssh` tries each offered key in turn, and many servers stop after five
 or six tries.
@@ -89,9 +104,34 @@ Keylo works with Ed25519, ECDSA (P-256, P-384 and P-521) and RSA keys. RSA keys 
 Keys can be in the OpenSSH format, encrypted or not, or in the older PEM formats without a passphrase.
 For an encrypted PEM key, run `ssh-keygen -p -f yourkey` once to save it in the OpenSSH format.
 
+## Which servers a key can sign in to
+
+A key with a **host** filled in signs in only to that server. Add more on the key's **Rules** tab,
+under **Which servers it can sign in to**: `github.com`, a name from your SSH config such as `mac`, a
+port when it isn't 22 (`git.example.com:2222`), or `*.example.com` for its subdomains. Hosts set on
+the key's folder apply too, as they do for an API key's websites. A key with no host and no rules can
+sign in anywhere.
+
+Keylo doesn't take the server's name from the program. Before `ssh` asks for a signature, it tells
+the agent which server it's connected to, signed by that server's host key, and Keylo checks that
+signature. Then it looks the host key up in your `known_hosts`, the file `ssh` itself checks servers
+against, hashed entries included. A name from your SSH config is matched through its `HostName`.
+
+A sign-in to any other server is refused before anyone is asked, and the refusal is in **Activity**
+with the server's name. So are:
+
+- A server whose host key `known_hosts` marks `@revoked`.
+- A request from a program that doesn't say which server it's for: OpenSSH before 8.9, or another
+  SSH tool. Update OpenSSH. Windows 11's, current macOS and current Linux all say so.
+- A server that signs in with a host certificate. Keylo doesn't check certificates yet; list the
+  server's own host key in `known_hosts`.
+
+Signing a Git commit isn't a sign-in, so these rules don't apply to it.
+
 ## When Keylo asks
 
-The first time a program uses a key, Keylo shows which program asked and which key, and asks for
+The first time a program uses a key, Keylo shows which program asked, which key, and which server it's
+signing in to, and asks for
 Windows Hello or Touch ID. It names the program from the connection itself, as your computer reports
 it, never from what the program says. It also names the app behind it, such as "VS Code (git)".
 
@@ -106,10 +146,11 @@ How long your answer lasts follows your [security profile](/docs/security-profil
 An approval covers one program and one key. Another key, or another program, asks again. Locking
 Keylo ends every approval.
 
-If Keylo is locked when a request comes in, you get the Windows Hello or Touch ID prompt on top of
-whatever you're doing. Keylo's window stays where it is. That one check unlocks Keylo and approves
-the request. Keylo's window comes forward only when your vault needs its master passphrase, which
-Windows Hello can't give: type it there, then run the command again. If nobody answers within a
+When a program needs your answer, Keylo's window comes to the front, even when it's minimized or
+behind the program, and the Windows Hello or Touch ID prompt opens on top of it. That way you always
+see what's asking. A request you've already approved goes through without moving Keylo. If Keylo is
+locked, that one check unlocks Keylo and approves the request. If your vault needs its master
+passphrase, which Windows Hello can't give, type it in Keylo's window, then run the command again. If nobody answers within a
 minute, the signature fails and `ssh` goes on to its other keys.
 
 Each signature, and each refusal, is in **Activity**, with the program that asked. When a program
@@ -134,7 +175,8 @@ computer.
   `~/.bashrc` (and `~/.zshrc`, if you have one). They set `SSH_AUTH_SOCK` and start a small relay:
   `socat` passes each connection to `keylo.exe ssh-agent relay`, which reaches the agent on Windows.
   If `socat` isn't installed, **Set up** installs it first, with the distribution's own package
-  manager. Then open a new terminal there.
+  manager. Then open a new terminal there. The relay also tells Keylo where that distribution's `known_hosts`
+  is, so a key's servers are checked against the ones WSL's `ssh` knows.
 
 ### Putting things back
 
@@ -146,6 +188,42 @@ Keylo notes how each of these was set before it changed it. A row Keylo changed 
 - **Git for Windows:** puts back the `core.sshCommand` you had, or removes it if you had none.
 - **WSL:** takes Keylo's lines out of your shell profile, and leaves the rest of the file as it was.
   Open a new terminal there afterwards.
+
+## AI agents in a Keylo shell
+
+An agent you start with [`keylo shell`](/docs/keylo-shell/) can't read `~/.ssh`, and it doesn't get
+the Keylo app's agent either. When the secrets you give it include SSH keys, the shell starts an SSH
+agent of its own for the sandbox and points `SSH_AUTH_SOCK` at it:
+
+- It lists only the SSH keys the sandbox's key covers, and nothing set to Keylo app only.
+- It signs without asking you, the way the sandbox uses its other secrets. Each key still signs in
+  only to its hosts, and never through a forwarded agent.
+- Each signature, and each refusal, is in **Activity** under the sandbox's key, with the program and
+  the server.
+- It stops when the command ends.
+
+```bash
+keylo shell --secret ssh/github --no-isolate-net -- claude
+```
+
+The sandbox's network limit, on by default, lets programs reach only the websites their secrets need,
+over HTTPS. `ssh` and `git` over SSH can't get out through it, so add `--no-isolate-net` for an agent
+that pushes over SSH. Git commit signing works either way.
+
+## Sign Git commits
+
+Git can sign your commits with an SSH key, and GitHub and GitLab show them as **Verified**. Open the
+key's **Rules** tab and choose **Use for Git commit signing**. Keylo sets Git, for every repository:
+
+- `gpg.format` to `ssh`, and `user.signingkey` to the key's public key;
+- `commit.gpgsign` to `true`, so every commit is signed;
+- `gpg.ssh.program` to the `ssh-keygen` that reaches Keylo's agent. On Windows it's Windows' own. On
+  macOS and Linux it's a two-line script in Keylo's data folder, because `ssh-keygen` doesn't read
+  your SSH config.
+
+Keylo keeps the old values. **Restore** puts them back. Then add the public key on GitHub as a
+**Signing key**, or on GitLab as a key for signing. The first signed commit asks you, as any first
+use does; Activity shows it as signing for `git`.
 
 ## macOS and Linux
 
@@ -172,9 +250,9 @@ uses the first `IdentityAgent` that matches.
 ## Good to know
 
 - **Agent forwarding.** `ssh -A`, or `ForwardAgent yes`, lets the server you're on use your agent.
-  Keylo still asks before the first use. But once you approve `ssh` for a key, the server can use that
-  key through the forwarded agent until the approval ends. Forward your agent only to servers you
-  trust. With the Paranoid profile, Keylo asks for every signature.
+  Keylo refuses: it lists no keys and signs nothing for a forwarded agent, because the server would be
+  asking, not you. Use `ProxyJump` (`ssh -J`) to reach a server through another one instead; your keys
+  stay on your computer. OpenSSH before 8.9 doesn't say when it forwards, so update it.
 - **Another agent.** If you already use 1Password's agent or the OpenSSH one, you can keep it and
   point only some hosts at Keylo, with `IdentityAgent` inside a `Host` block.
 - **The keys stay in your vault.** They sync and back up with everything else. You can delete the
@@ -185,6 +263,6 @@ uses the first `IdentityAgent` that matches.
 | Command | What it does |
 |---|---|
 | `keylo ssh-agent` | Where the agent listens, and whether it's answering |
-| `keylo ssh-agent relay` | Passes one connection between stdin and stdout and the agent. WSL uses it |
+| `keylo ssh-agent relay [--known-hosts PATH]` | Passes one connection between stdin and stdout and the agent. WSL uses it, with its own `known_hosts` |
 
 See the [command line reference](/docs/reference/cli/).

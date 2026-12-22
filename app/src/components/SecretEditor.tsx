@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, Copy, Eye, EyeOff, FileUp, Globe, KeyRound, Plus, ShieldCheck, Wand2, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, Copy, Eye, EyeOff, FileUp, Globe, KeyRound, Plus, ShieldCheck, Wand2, X, Timer } from "lucide-react";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
 import { api, formatBytes, message, type StagedFile, type CategorySummary, type Field, type MfaProvider, type MfaReady, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
@@ -10,6 +10,7 @@ import { ColorPicker, Drawer, IconPicker, IconView, Modal, SecretIcon, useToast 
 import { leaf } from "../categoryTree";
 import { hostOf, sitesOf } from "../iconImages";
 import { PhotoInput, photoRows } from "./PhotoCard";
+import Select from "./Select";
 
 const PLAIN = "";
 
@@ -289,6 +290,7 @@ export default function SecretEditor(props: {
 
   return (
     <Drawer
+      icon={KeyRound}
       title={editing ? `Edit ${editing.name}` : "New secret"}
       onClose={props.onClose}
       dirty={dirty && !busy}
@@ -509,11 +511,9 @@ export default function SecretEditor(props: {
                   </>
                 )}
                 {f.kind === "Totp" && editing && providers.length > 0 && (
-                  <select className="mfa-provider-select" value="" aria-label="Set up this one-time code with a provider"
-                    onChange={(e) => { const p = providers.find((x) => x.id === e.target.value); e.currentTarget.value = ""; if (p) setSetup({ provider: p, fieldId: f.id }); }}>
-                    <option value="">Set up…</option>
-                    {providers.map((p) => <option key={p.id} value={p.id}>With {p.displayName}</option>)}
-                  </select>
+                  <Select compact className="mfa-provider-select" value="" ariaLabel="Set up this one-time code with a provider"
+                    onChange={(v) => { const p = providers.find((x) => x.id === v); if (p) setSetup({ provider: p, fieldId: f.id }); }}
+                    options={[{ value: "", label: "Set up…", disabled: true }, ...providers.map((p) => ({ value: p.id, label: `With ${p.displayName}` }))]} />
                 )}
               </div>
               {f.kind === "Password" && <StrengthMeter value={value} />}
@@ -636,7 +636,7 @@ export default function SecretEditor(props: {
         <button type="submit" hidden />
       </form>
       {otpKey && (
-        <Modal title="Add a one-time code" onClose={() => setOtpKey(null)}
+        <Modal icon={Timer} title="Add a one-time code" onClose={() => setOtpKey(null)}
           footer={<>
             <button className="button" onClick={() => setOtpKey(null)}>Cancel</button>
             <button className="button primary" disabled={!otpKey.draft.trim()}
@@ -691,7 +691,7 @@ function MfaSetupDialog({ provider, secretName, onClose, onDone }: {
   };
 
   return (
-    <Modal title={`Set up one-time code · ${provider.displayName}`} onClose={onClose}
+    <Modal icon={Timer} title={`Set up one-time code · ${provider.displayName}`} onClose={onClose}
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button" onClick={check} disabled={checking || busy}>{checking ? "Checking…" : "Check access"}</button>
@@ -706,10 +706,8 @@ function MfaSetupDialog({ provider, secretName, onClose, onDone }: {
           <label className="form-row" key={f.id}>
             <span>{f.label}{!f.required && <em className="muted"> · optional</em>}</span>
             {f.kind === "choice" && f.options ? (
-              <select value={input[f.id] ?? ""} onChange={(e) => setOne(f.id, e.target.value)}>
-                <option value="">Default</option>
-                {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
+              <Select value={input[f.id] ?? ""} onChange={(v) => setOne(f.id, v)} ariaLabel={f.label}
+                options={[{ value: "", label: "Default" }, ...f.options.map((o) => ({ value: o, label: o }))]} />
             ) : (
               <input value={input[f.id] ?? ""} onChange={(e) => setOne(f.id, e.target.value)}
                 placeholder={f.default ?? ""} spellCheck={false} autoComplete="off" />

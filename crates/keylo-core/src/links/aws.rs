@@ -604,6 +604,14 @@ impl Drop for TempOutfile {
 }
 
 impl VaultProvider for Aws {
+    fn program(&self) -> &'static str {
+        "aws"
+    }
+
+    fn not_installed(&self) -> String {
+        not_installed()
+    }
+
     fn id(&self) -> &'static str {
         "aws"
     }

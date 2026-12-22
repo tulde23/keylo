@@ -5,6 +5,7 @@ import { AlertTriangle, Check, KeyRound, Pencil, ShieldAlert, ShieldCheck, Undo2
 import { api, type PolicyReview as Review, type PolicyStatus, type SecretPolicyReview } from "../api";
 import type { Run } from "../App";
 import { Modal, useToast } from "./ui";
+import Loading from "./Loading";
 
 const POLL = 30_000;
 
@@ -219,7 +220,7 @@ export default function PolicyReview({ status, initial, run, onChanged, onOpenSe
   );
 
   return (
-    <Modal title="Review settings changed outside Keylo" onClose={onClose} wide footer={footer}>
+    <Modal icon={ShieldAlert} title="Review settings changed outside Keylo" onClose={onClose} wide footer={footer}>
       <p>
         Keylo signs its settings. These were changed by something other than Keylo, so Keylo is ignoring the
         change until you review it.
@@ -236,7 +237,7 @@ export default function PolicyReview({ status, initial, run, onChanged, onOpenSe
         <h3 className="policy-doc-title">{isSecret ? `Rules for '${name}'` : name}</h3>
       )}
       {isSecret ? (
-        secretReview === null ? <p className="muted">Loading…</p> : (
+        secretReview === null ? <Loading inline /> : (
           <div className="conflict-cols">
             <div className="conflict-side">
               <span className="conflict-label">In effect</span>
@@ -258,7 +259,7 @@ export default function PolicyReview({ status, initial, run, onChanged, onOpenSe
             </p>
           )}
           {review === null ? (
-            <p className="muted">Loading…</p>
+            <Loading inline />
           ) : review.onDisk === null ? (
             <p className="muted">The file was deleted outside Keylo. Discarding puts the version in effect back.</p>
           ) : (

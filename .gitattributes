@@ -1,4 +1,6 @@
 *.sh text eol=lf
+# Git hooks run under sh on macOS and Linux: a CR breaks the #! line.
+.githooks/* text eol=lf
 *.swift text eol=lf
 crates/keylo-core/testdata/* -text
 # uniffi-bindgen-react-native regenerates mobile/keylo-rn on every phone build and writes LF. Checked

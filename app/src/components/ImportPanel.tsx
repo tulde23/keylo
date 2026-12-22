@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Check, FilePlus, FolderPlus, X } from "lucide-react";
+import { AlertTriangle, Check, FileDown, FilePlus, FolderPlus, X } from "lucide-react";
 import { api, type CategorySummary, type ImportResult, type SecretType } from "../api";
 import CategoryDropdown from "./CategoryDropdown";
 import PasswordImportDialog from "./PasswordImportDialog";
 import type { Run } from "../App";
 import { Drawer } from "./ui";
+import DropZone, { ChosenFile } from "./DropZone";
+import Select from "./Select";
 
 /**
- * Import files as secrets, one per file: pick files or folders (or drop them on the window), check
+ * Import files as secrets, one per file: pick files or folders, check
  * each one's name and guessed type, then import. A folder's subfolders become categories.
  */
 export default function ImportPanel({ initialPaths, types, categories, run, onClose, onImported }: {
@@ -88,7 +90,7 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
 
   if (done) {
     return (
-      <Drawer title="Import" onClose={onClose} footer={<button className="button primary" onClick={onClose}>Done</button>}>
+      <Drawer icon={FileDown} title="Import" onClose={onClose} footer={<button className="button primary" onClick={onClose}>Done</button>}>
         <p>
           Imported {done.imported.length === 1 ? "1 secret" : `${done.imported.length} secrets`}
           {done.skipped.length > 0 && `, skipped ${done.skipped.length}`}.
@@ -114,6 +116,7 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
 
   return (
     <Drawer
+      icon={FileDown}
       title="Import"
       onClose={onClose}
       dirty={paths.length > 0}
@@ -125,19 +128,20 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
       </>}
     >
       <p className="muted">Each file becomes a secret named after it. Keylo guesses types from names and contents (keys, tokens, database URLs).</p>
-      <div className="import-pick">
-        <button className="button" onClick={() => add(false)}><FilePlus size={15} /> Add files</button>
-        <button className="button" onClick={() => add(true)}><FolderPlus size={15} /> Add a folder</button>
-        <span className="muted small-text">or drop them on the window</span>
-      </div>
+      <DropZone compact={paths.length > 0}
+        title={paths.length > 0 ? "Add more files or folders" : "Choose files or folders"}
+        hint="Keys, certificates, .env files, config files: anything you keep as a file"
+        browse={<>
+          <button type="button" className="button" onClick={() => add(false)}><FilePlus size={15} /> Add files</button>
+          <button type="button" className="button" onClick={() => add(true)}><FolderPlus size={15} /> Add a folder</button>
+        </>} />
 
       {paths.length > 0 && (
         <>
-          <ul className="import-sources">
+          <ul className="chosen-files">
             {paths.map((p) => (
               <li key={p}>
-                <span className="mono" title={p}>{p}</span>
-                <button className="icon-button small" aria-label={`Remove ${p}`} onClick={() => setPaths(paths.filter((x) => x !== p))}><X size={14} /></button>
+                <ChosenFile path={p} folder={!/\.[^\\/]+$/.test(p)} onRemove={() => setPaths(paths.filter((x) => x !== p))} />
               </li>
             ))}
           </ul>
@@ -189,11 +193,9 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
                       )}
                     </td>
                     <td>
-                      <select value={typeOf(i.sourcePath, i.type)} aria-label={`Type for ${fileName(i.sourcePath)}`}
-                        onChange={(e) => setChosenTypes({ ...chosenTypes, [i.sourcePath]: e.target.value })}>
-                        <option value="">Plain</option>
-                        {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                      </select>
+                      <Select compact value={typeOf(i.sourcePath, i.type)} ariaLabel={`Type for ${fileName(i.sourcePath)}`}
+                        onChange={(v) => setChosenTypes({ ...chosenTypes, [i.sourcePath]: v })}
+                        options={[{ value: "", label: "Plain" }, ...types.map((t) => ({ value: t.id, label: t.name }))]} />
                     </td>
                     <td className="muted">{i.category ?? "No folder"}</td>
                   </tr>

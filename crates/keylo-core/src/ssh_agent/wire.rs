@@ -61,6 +61,11 @@ impl<'a> Reader<'a> {
         self.buf.is_empty()
     }
 
+    /// What's left, unread.
+    pub fn rest(&self) -> &'a [u8] {
+        self.buf
+    }
+
     fn take(&mut self, n: usize) -> Option<&'a [u8]> {
         if self.buf.len() < n {
             return None;

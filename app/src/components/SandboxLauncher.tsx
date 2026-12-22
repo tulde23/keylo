@@ -168,7 +168,7 @@ export default function SandboxLauncher(props: {
   };
 
   return (
-    <Modal title={editing ? `Edit '${editing}'` : "New sandbox"} onClose={props.onClose} wide footer={
+    <Modal icon={SquareTerminal} title={editing ? `Edit '${editing}'` : "New sandbox"} onClose={props.onClose} wide footer={
       <>
         <span className="muted small-text launcher-footnote">Starting asks for {props.info.verifierName}.</span>
         <button className="button" onClick={props.onClose}>Cancel</button>

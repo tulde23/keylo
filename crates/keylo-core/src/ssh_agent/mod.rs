@@ -15,6 +15,7 @@
 //! The listener (a Unix socket, or the `openssh-ssh-agent` pipe on Windows) and the prompt are the
 //! Keylo app's (app/src-tauri/src/ssh_agent.rs); the pipe and socket code is in keylo-platform.
 
+pub mod hosts;
 pub mod keys;
 pub mod wire;
 
@@ -28,15 +29,19 @@ use crate::secrets::SecretInfo;
 use zeroize::Zeroizing;
 use wire::{Reader, Writer};
 
+pub use hosts::{AllowedHost, Destination, Purpose, Session};
+
 /// The SSH key type's id (see [`crate::types`]).
 pub const TYPE_ID: &str = "ssh_key";
 
 // Message numbers (draft-miller-ssh-agent §6.1).
 const FAILURE: u8 = 5;
+const SUCCESS: u8 = 6;
 const REQUEST_IDENTITIES: u8 = 11;
 const IDENTITIES_ANSWER: u8 = 12;
 const SIGN_REQUEST: u8 = 13;
 const SIGN_RESPONSE: u8 = 14;
+const EXTENSION: u8 = 27;
 
 /// The longest request the agent reads. A sign request carries a session hash and a little more;
 /// `git` signing a commit sends the commit's hash, not the commit.
@@ -71,6 +76,10 @@ impl SshAgentConfig {
 pub enum Offer {
     /// Listed for every connection.
     Always,
+    /// Listed only when the connection is to one of the key's allowed hosts (the client has to say
+    /// which server, with session-bind).
+    #[serde(rename = "hosts")]
+    OnlyForHosts,
     /// Kept in Keylo, never listed or used for SSH.
     Never,
 }
@@ -92,6 +101,10 @@ impl Offer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
     pub name: String,
+    /// How it's offered: Always or OnlyForHosts.
+    pub offer: Offer,
+    /// The servers it may sign in to ([`allowed_hosts`]); empty: any.
+    pub hosts: Vec<AllowedHost>,
     /// The public key in the SSH wire format.
     pub blob: Vec<u8>,
     /// What `ssh-add -l` shows beside it: the key's name in Keylo.
@@ -109,6 +122,23 @@ pub struct KeyStatus {
     /// The key's algorithm and fingerprint, when its public key is known ("ED25519 SHA256:…").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fingerprint: Option<String>,
+    /// The servers it may sign in to ([`allowed_hosts`]), as written; empty: any.
+    pub hosts: Vec<String>,
+}
+
+/// An SSH key's allowed hosts: its `host` field, its own egress rules (`host` or `host:port`, the
+/// list API keys use for websites) and its folders' (`folder_rules`). Empty: any server.
+pub fn allowed_hosts(info: &SecretInfo, folder_rules: &[String]) -> Vec<AllowedHost> {
+    let mut out: Vec<AllowedHost> = Vec::new();
+    let host = info.fields.get("host").map(String::as_str).filter(|h| !h.trim().is_empty());
+    for rule in host.into_iter().chain(info.egress.iter().map(String::as_str)).chain(folder_rules.iter().map(String::as_str)) {
+        if let Some(h) = AllowedHost::parse(rule) {
+            if !out.contains(&h) {
+                out.push(h);
+            }
+        }
+    }
+    out
 }
 
 /// The public key in `public_key`, as a wire blob.
@@ -129,7 +159,7 @@ fn fingerprint(info: &SecretInfo) -> Option<String> {
 }
 
 /// The SSH keys among `secrets`, and whether each can be listed.
-pub fn statuses(config: &SshAgentConfig, secrets: &[SecretInfo]) -> Vec<KeyStatus> {
+pub fn statuses(config: &SshAgentConfig, secrets: &[SecretInfo], folder_rules: &dyn Fn(&str) -> Vec<String>) -> Vec<KeyStatus> {
     secrets
         .iter()
         .filter(|s| s.type_id.as_deref() == Some(TYPE_ID))
@@ -138,22 +168,43 @@ pub fn statuses(config: &SshAgentConfig, secrets: &[SecretInfo]) -> Vec<KeyStatu
             offer: config.offer_of(s),
             state: if public_blob(s).is_some() { "ready".into() } else { "no public key".into() },
             fingerprint: fingerprint(s),
+            hosts: allowed_hosts(s, &s.category.as_deref().map(folder_rules).unwrap_or_default()).iter().map(AllowedHost::display).collect(),
         })
         .collect()
 }
 
-/// The keys the agent lists: SSH keys you offer whose public key is known, by name.
-pub fn offered(config: &SshAgentConfig, secrets: &[SecretInfo]) -> Vec<Identity> {
+/// The keys the agent lists: SSH keys you offer whose public key is known, by name. Keys offered
+/// only for their hosts are among them; [`listed`] picks those for a connection. `folder_rules`
+/// gives a folder's egress rules (its own and its parents').
+pub fn offered(config: &SshAgentConfig, secrets: &[SecretInfo], folder_rules: &dyn Fn(&str) -> Vec<String>) -> Vec<Identity> {
     let mut out: Vec<Identity> = secrets
         .iter()
-        .filter(|s| s.type_id.as_deref() == Some(TYPE_ID) && config.offer_of(s) == Offer::Always)
-        .filter_map(|s| Some(Identity { name: s.name.clone(), blob: public_blob(s)?, comment: s.name.clone() }))
+        .filter(|s| s.type_id.as_deref() == Some(TYPE_ID) && config.offer_of(s) != Offer::Never)
+        .filter_map(|s| {
+            let folders = s.category.as_deref().map(folder_rules).unwrap_or_default();
+            Some(Identity { name: s.name.clone(), offer: config.offer_of(s), hosts: allowed_hosts(s, &folders), blob: public_blob(s)?, comment: s.name.clone() })
+        })
         .collect();
     out.sort_by(|a, b| a.name.cmp(&b.name));
     // Two secrets holding the same key: list it once.
     let mut seen = std::collections::HashSet::new();
     out.retain(|i| seen.insert(i.blob.clone()));
     out
+}
+
+/// The keys to list on a connection: those offered Always, and those offered only for their hosts
+/// when the connection is bound to one of them. Nothing for a forwarded agent: a server is asking.
+pub fn listed(ids: Vec<Identity>, session: &Session, known: &hosts::KnownHosts, resolve: &dyn Fn(&str) -> Option<String>) -> Vec<Identity> {
+    if session.forwarded() {
+        return Vec::new();
+    }
+    let bound = session.binds.last().map(|b| b.host_key.clone());
+    ids.into_iter()
+        .filter(|i| match i.offer {
+            Offer::OnlyForHosts => bound.as_ref().is_some_and(|k| i.hosts.iter().any(|h| h.allows(k, known, resolve))),
+            _ => true,
+        })
+        .collect()
 }
 
 // ------------------------------------------------------------------------------------- keys
@@ -200,6 +251,33 @@ pub fn fill_public_key(store: &crate::store::SecretStore, name: &str) -> crate::
     Ok(Some(line))
 }
 
+/// Makes a new SSH key and saves it as `name` (an SSH key secret: private key, public key, and the
+/// host and user name when given). Returns its public key line, to add on the server or GitHub.
+pub fn new_key(store: &crate::store::SecretStore, name: &str, kind: keys::NewKind, host: Option<&str>, username: Option<&str>) -> crate::Result<String> {
+    if store.exists(name)? {
+        return Err(crate::Error::msg(format!("There's already a secret called \"{name}\". Choose another name.")));
+    }
+    let catalog = crate::types::SecretTypeCatalog::default();
+    let t = catalog.find(Some(TYPE_ID))?.ok_or_else(|| crate::Error::msg("Keylo's SSH key type is missing."))?;
+    let leaf = name.rsplit(crate::category::SEPARATOR).next().unwrap_or(name);
+    let (private, public) = keys::generate(kind, leaf).map_err(|e| crate::Error::msg(e.0))?;
+    let mut fields = BTreeMap::new();
+    fields.insert("private_key".to_string(), private.to_string());
+    fields.insert("public_key".to_string(), public.clone());
+    for (id, v) in [("host", host), ("username", username)] {
+        if let Some(v) = v.map(str::trim).filter(|v| !v.is_empty()) {
+            fields.insert(id.to_string(), v.to_string());
+        }
+    }
+    let draft = crate::types::typed_draft(&t, name, &fields, crate::category::parent(name).map(str::to_string), None, None, None);
+    // The private key's copy in `fields` is wiped either way.
+    if let Some(mut p) = fields.remove("private_key") {
+        zeroize::Zeroize::zeroize(&mut p);
+    }
+    store.save(&draft?, None)?;
+    Ok(public)
+}
+
 /// Where the agent listens on this computer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Address {
@@ -238,28 +316,46 @@ pub fn address() -> Address {
             return Address::Socket(std::path::Path::new(&run).join("keylo").join("ssh-agent.sock"));
         }
     }
-    Address::Socket(dir.join("ssh-agent.sock"))
+    // A folder of its own: the listener makes the socket's folder owner-only, which shouldn't
+    // change Keylo's data folder.
+    Address::Socket(dir.join("agent").join("ssh-agent.sock"))
 }
 
 // ------------------------------------------------------------------------------------- protocol
 
+/// A sign request, with what it's for and which server it goes to (from the connection's binds).
+#[derive(Debug, Clone)]
+pub struct SignRequest<'a> {
+    /// The public key blob it names.
+    pub key: &'a [u8],
+    pub data: &'a [u8],
+    pub flags: u32,
+    pub purpose: Purpose,
+    pub destination: Destination,
+}
+
 /// What the agent answers with. The Keylo app implements it with the vault, the prompt and the
 /// activity log; tests with a fake.
 pub trait Backend {
-    /// The keys to list.
-    fn identities(&self) -> Vec<Identity>;
-    /// Signs `data` with the key whose public blob is `key`, after the approval. `Err` refuses (the
-    /// reason goes to the activity log; `ssh` only learns that it failed).
-    fn sign(&self, key: &[u8], data: &[u8], flags: u32) -> Result<Vec<u8>, String>;
+    /// The keys to list on this connection.
+    fn identities(&self, session: &Session) -> Vec<Identity>;
+    /// Signs with the key whose public blob is `request.key`, after the host rules and the approval.
+    /// `Err` refuses (the reason goes to the activity log; `ssh` only learns that it failed).
+    fn sign(&self, request: &SignRequest) -> Result<Vec<u8>, String>;
+    /// An extension other than session-bind. Answered with success when it returns true.
+    fn extension(&self, _name: &[u8], _body: &[u8]) -> bool {
+        false
+    }
 }
 
-/// Answers one request (the message without its length).
-pub fn handle(backend: &dyn Backend, request: &[u8]) -> Vec<u8> {
+/// Answers one request (the message without its length). `session` is the connection's: the
+/// servers it was bound to.
+pub fn handle(backend: &dyn Backend, session: &mut Session, request: &[u8]) -> Vec<u8> {
     let mut r = Reader::new(request);
     let mut out = Writer::new();
     match r.byte() {
         Some(REQUEST_IDENTITIES) => {
-            let ids = backend.identities();
+            let ids = backend.identities(session);
             out.byte(IDENTITIES_ANSWER);
             out.u32(ids.len() as u32);
             for id in ids {
@@ -269,7 +365,12 @@ pub fn handle(backend: &dyn Backend, request: &[u8]) -> Vec<u8> {
         }
         Some(SIGN_REQUEST) => {
             let parsed = (|| Some((r.string()?, r.string()?, r.u32()?)))();
-            match parsed.map(|(key, data, flags)| backend.sign(key, data, flags)) {
+            let signed = parsed.map(|(key, data, flags)| {
+                let purpose = hosts::purpose(data);
+                let destination = hosts::destination(session, &purpose);
+                backend.sign(&SignRequest { key, data, flags, purpose, destination })
+            });
+            match signed {
                 Some(Ok(sig)) => {
                     out.byte(SIGN_RESPONSE);
                     out.string(&sig);
@@ -277,8 +378,16 @@ pub fn handle(backend: &dyn Backend, request: &[u8]) -> Vec<u8> {
                 _ => out.byte(FAILURE),
             }
         }
-        // Adding, removing, locking, unlocking and extensions (session-bind comes with per-host
-        // rules): refused. ssh carries on without them.
+        // session-bind@openssh.com: which server this connection signs in to.
+        Some(EXTENSION) => {
+            let ok = match r.string() {
+                Some(b"session-bind@openssh.com") => session.bind(r.rest()).is_ok(),
+                Some(name) => backend.extension(name, r.rest()),
+                None => false,
+            };
+            out.byte(if ok { SUCCESS } else { FAILURE });
+        }
+        // Adding, removing, locking and unlocking keys: refused. ssh carries on without them.
         _ => out.byte(FAILURE),
     }
     out.into_bytes()
@@ -287,6 +396,7 @@ pub fn handle(backend: &dyn Backend, request: &[u8]) -> Vec<u8> {
 /// Serves one connection until the client closes it: each request is a u32 length and a message.
 /// A request longer than [`MAX_MESSAGE`] ends the connection.
 pub fn serve(mut stream: impl Read + Write, backend: &dyn Backend) -> std::io::Result<()> {
+    let mut session = Session::default();
     loop {
         let mut len = [0u8; 4];
         match stream.read_exact(&mut len) {
@@ -300,7 +410,7 @@ pub fn serve(mut stream: impl Read + Write, backend: &dyn Backend) -> std::io::R
         }
         let mut request = vec![0u8; len];
         stream.read_exact(&mut request)?;
-        let answer = handle(backend, &request);
+        let answer = handle(backend, &mut session, &request);
         stream.write_all(&(answer.len() as u32).to_be_bytes())?;
         stream.write_all(&answer)?;
         stream.flush()?;
@@ -438,13 +548,37 @@ mod tests {
         let no_public = info("new/key", &[("host", "github.com")]);
         let secrets = vec![with_host.clone(), imported.clone(), no_public.clone()];
         let mut config = SshAgentConfig::default();
-        assert_eq!(offered(&config, &secrets).iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["servers/prod"]);
+        assert_eq!(offered(&config, &secrets, &|_| vec![]).iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["servers/prod"]);
         config.offer.insert("old/laptop".into(), Offer::Always);
         config.offer.insert("servers/prod".into(), Offer::Never);
-        assert_eq!(offered(&config, &secrets).iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["old/laptop"]);
-        let st = statuses(&config, &secrets);
+        assert_eq!(offered(&config, &secrets, &|_| vec![]).iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["old/laptop"]);
+        let st = statuses(&config, &secrets, &|_| vec![]);
+        // Allowed hosts: the host field, the key's own rules and its folders'.
+        let mut ruled = with_host.clone();
+        ruled.egress = vec!["github.com".into(), "GET prod.example.com/x".into()];
+        let hosts = allowed_hosts(&ruled, &["git.example.com:2222".into()]);
+        assert_eq!(hosts.iter().map(|h| (h.host.as_str(), h.port)).collect::<Vec<_>>(), [("prod.example.com", None), ("github.com", None), ("git.example.com", Some(2222))]);
+        assert!(allowed_hosts(&imported, &[]).is_empty());
         assert_eq!(st.iter().find(|s| s.name == "new/key").unwrap().state, "no public key");
         assert!(st.iter().find(|s| s.name == "old/laptop").unwrap().fingerprint.as_deref().unwrap().starts_with("ED25519 SHA256:"));
+    }
+
+    #[test]
+    fn a_new_key_is_saved_ready_to_offer_and_sign() {
+        let dir = crate::testing::setup();
+        let store = crate::store::SecretStore::new(Some(&dir), Some(&crate::testing::prefix()));
+        let public = new_key(&store, "ssh/github", keys::NewKind::Ed25519, Some("github.com"), Some("git")).unwrap();
+        assert!(public.starts_with("ssh-ed25519 ") && public.ends_with(" github"));
+        let secret = store.get("ssh/github").unwrap();
+        assert_eq!(secret.info.fields.get("public_key"), Some(&public));
+        assert_eq!(secret.info.fields.get("host").map(String::as_str), Some("github.com"));
+        assert_eq!(secret.info.category.as_deref(), Some("ssh"));
+        let config = SshAgentConfig::default();
+        let ids = offered(&config, std::slice::from_ref(&secret.info), &|_| vec![]);
+        assert_eq!(ids.len(), 1, "a key with a host is offered");
+        assert_eq!(ids[0].hosts, vec![AllowedHost::parse("github.com").unwrap()]);
+        assert!(sign_with(&secret, &ids[0].blob, b"data", 0).is_ok());
+        assert!(new_key(&store, "ssh/github", keys::NewKind::Ed25519, None, None).unwrap_err().to_string().contains("already"));
     }
 
     /// A signature request the fake agent got: key blob, data, flags.
@@ -456,12 +590,12 @@ mod tests {
     }
 
     impl Backend for Fake {
-        fn identities(&self) -> Vec<Identity> {
+        fn identities(&self, _session: &Session) -> Vec<Identity> {
             self.ids.clone()
         }
-        fn sign(&self, key: &[u8], data: &[u8], flags: u32) -> Result<Vec<u8>, String> {
-            self.signed.borrow_mut().push((key.to_vec(), data.to_vec(), flags));
-            if key == b"refused" { Err("no".into()) } else { Ok(b"sig".to_vec()) }
+        fn sign(&self, r: &SignRequest) -> Result<Vec<u8>, String> {
+            self.signed.borrow_mut().push((r.key.to_vec(), r.data.to_vec(), r.flags));
+            if r.key == b"refused" { Err("no".into()) } else { Ok(b"sig".to_vec()) }
         }
     }
 
@@ -492,7 +626,7 @@ mod tests {
 
     #[test]
     fn lists_signs_and_refuses_the_rest() {
-        let fake = Fake { ids: vec![Identity { name: "k".into(), blob: b"blob".to_vec(), comment: "k".into() }], signed: RefCell::new(vec![]) };
+        let fake = Fake { ids: vec![Identity { name: "k".into(), offer: Offer::Always, hosts: vec![], blob: b"blob".to_vec(), comment: "k".into() }], signed: RefCell::new(vec![]) };
         // List.
         let mut input = frame(&[REQUEST_IDENTITIES]);
         // Sign.
@@ -532,8 +666,8 @@ mod tests {
     #[test]
     fn a_short_or_huge_request_is_refused_without_a_panic() {
         let fake = Fake { ids: vec![], signed: RefCell::new(vec![]) };
-        assert_eq!(handle(&fake, &[SIGN_REQUEST, 0, 0, 0, 9]), [FAILURE]);
-        assert_eq!(handle(&fake, &[]), [FAILURE]);
+        assert_eq!(handle(&fake, &mut Session::default(), &[SIGN_REQUEST, 0, 0, 0, 9]), [FAILURE]);
+        assert_eq!(handle(&fake, &mut Session::default(), &[]), [FAILURE]);
         let huge = ((MAX_MESSAGE + 1) as u32).to_be_bytes();
         let mut pipe = Pipe { input: &huge, output: vec![] };
         assert!(serve(&mut pipe, &fake).is_err());

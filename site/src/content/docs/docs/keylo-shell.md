@@ -104,6 +104,10 @@ The sandbox removes the credentials the agent would otherwise inherit from you:
   model sign-in stay. `--keep-env VAR` keeps one; `--no-scrub-env` keeps them all.
 - **Cloud logins.** Common cloud command-line tools see an empty settings folder instead of your real
   `~/.aws`, `~/.config/gcloud` and so on. `--no-shield-fs` turns this off.
+- **SSH.** `SSH_AUTH_SOCK` doesn't point at your agent. If the sandbox's secrets include SSH keys, it
+  gets an [SSH agent of its own](/docs/ssh-agent/#ai-agents-in-a-keylo-shell) with only those keys,
+  each limited to its hosts. With file isolation off, `ssh` can still find the Keylo app's agent,
+  which asks you as it would for any program.
 - **Files.** Your credential folders (`~/.ssh`, `~/.aws` and others) are hidden. Files that could
   give the agent more power, now or the next time something starts, are read-only: see
   [Files the agent can't change](#files-the-agent-cant-change). `--share PATH` shows one hidden path

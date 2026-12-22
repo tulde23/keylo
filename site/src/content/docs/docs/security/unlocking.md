@@ -7,10 +7,14 @@ Before Keylo shows, copies or uses a secret, it asks for your identity check: Wi
 polkit on Linux, or your fingerprint, face or screen lock on a phone or tablet.
 
 The prompt says what it's for, such as "Keylo: show 'github-token'", or on a Mac "Keylo is trying to
-show 'github-token'". Two Windows Hello prompts can't show any text: unlocking the vault and
-approving a change to Keylo's rules. Windows shows only
-"Making sure it's you" for those, so the Keylo window names the action while the prompt is open, and
-the CLI prints it in the terminal.
+show 'github-token'". That includes unlocking the vault, approving a change to Keylo's rules, and
+SSH signatures. If Windows can't put the text in one of those prompts, it shows only "Making sure
+it's you", so the Keylo window names the action while the prompt is open, and the CLI prints it in
+the terminal.
+
+A face match can close the prompt in about a second. So afterward, Keylo shows a short note at the
+top of its window for a few seconds: what you were asked, and whether it was allowed. Click the note
+to close it sooner.
 
 This is a **presence check**: proof that a person is at the device right now. It is **not**
 encryption. Once the vault is open, values can be decrypted; the check guards the moment of use. Its

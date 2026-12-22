@@ -566,7 +566,7 @@ export default function HomeView(props: {
           onOpenSecret={(n) => { setMerging(null); props.onSelectSecret(n); }} onCombine={merge} />
       )}
       {confirmBulkDelete && (
-        <Modal title={checked.size === 1 ? "Delete 1 secret?" : `Delete ${checked.size} secrets?`} onClose={() => setConfirmBulkDelete(false)}
+        <Modal icon={Trash2} danger title={checked.size === 1 ? "Delete 1 secret?" : `Delete ${checked.size} secrets?`} onClose={() => setConfirmBulkDelete(false)}
           footer={<>
             {/* Focus starts on Cancel: Enter never deletes by accident. */}
             <button className="button" onClick={() => setConfirmBulkDelete(false)} autoFocus>Cancel</button>

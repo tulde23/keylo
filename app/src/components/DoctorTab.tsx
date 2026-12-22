@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { AppWindow, Bot, Box, Check, Combine, Eye, Globe, KeyRound, Pencil, RefreshCw, Server, Stethoscope } from "lucide-react";
+import { AppWindow, Bot, Box, Check, Combine, Eye, Globe, KeyRound, Pencil, RefreshCw, Server, Stethoscope, Timer, Copy, Merge, Trash2 } from "lucide-react";
 import { api, type CodeBeside, type DoctorGroup, type DoctorReport, type DoctorUser, type MergePreview, type NoWebsite } from "../api";
 import type { Run } from "../App";
 import InfoTip from "./InfoTip";
@@ -348,7 +348,7 @@ function BatchReview({ groups, busy, onClose, onCombine }: {
     </ul>
   );
   return (
-    <Modal title="Combine the safe ones" onClose={() => !busy && onClose()} wide
+    <Modal icon={Merge} title="Combine the safe ones" onClose={() => !busy && onClose()} wide
       footer={<>
         <button className="button" disabled={busy} onClick={onClose}>Cancel</button>
         <button className="button primary" disabled={busy || !chosen.length} onClick={() => onCombine(chosen)}>
@@ -413,7 +413,7 @@ function CodesBesideSection({ list, run, onOpenSecret, onRemoved, onSetAside }: 
   return (
     <section className="doctor-section" aria-label="2FA codes next to passwords">
       <div className="doctor-section-head">
-        <h2>2FA codes next to passwords</h2>
+        <h2><Timer size={18} aria-hidden /> 2FA codes next to passwords</h2>
         <span className="doctor-chip check">Your choice</span>
       </div>
       <p className="muted small-text">
@@ -439,7 +439,7 @@ function CodesBesideSection({ list, run, onOpenSecret, onRemoved, onSetAside }: 
         ))}
       </ul>
       {removing && (
-        <Modal title={`Remove the 2FA code from ${removing.leaf}?`} onClose={() => setRemoving(null)}
+        <Modal icon={Trash2} danger title={`Remove the 2FA code from ${removing.leaf}?`} onClose={() => setRemoving(null)}
           footer={<>
             <button className="button" onClick={() => setRemoving(null)}>Cancel</button>
             <button className="button danger" disabled={!ready || busy} onClick={() => remove(removing)}>{busy ? "Removing…" : "Remove the code"}</button>
@@ -490,7 +490,7 @@ function NoWebsiteSection({ list, run, onOpenSecret, onDone }: {
   return (
     <section className="doctor-section" aria-label="Logins with no website">
       <div className="doctor-section-head">
-        <h2>Logins with no website</h2>
+        <h2><Globe size={18} aria-hidden /> Logins with no website</h2>
         <span className="doctor-chip check">Not offered by autofill</span>
       </div>
       <p className="muted small-text">
@@ -722,7 +722,7 @@ export function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismis
   );
   // A dialog, not the docked panel: several secrets side by side need the room.
   return (
-    <Modal title={namesOf(g)} onClose={onClose} wide>
+    <Modal icon={Copy} title={namesOf(g)} onClose={onClose} wide>
       <div className="doctor-modal">
         <span className={`doctor-chip ${picked ? "check" : g.section}`}>{picked ? "Chosen by you" : tagOf(g)}</span>
         {body}

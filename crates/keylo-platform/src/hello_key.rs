@@ -140,7 +140,7 @@ impl HelloInFront {
 /// when the plain call doesn't take, this attaches our thread's input to the foreground window's
 /// thread for the moment of the call, which Windows treats as that app handing over the foreground,
 /// then detaches. The common way to do this (Bitwarden and KeePassWinHello do the same for Hello).
-fn bring_forward(dialog: windows::Win32::Foundation::HWND) {
+pub(crate) fn bring_forward(dialog: windows::Win32::Foundation::HWND) {
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows::Win32::UI::WindowsAndMessaging::{BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow, ShowWindow, SW_SHOW};
     unsafe {
@@ -170,15 +170,157 @@ impl Drop for HelloInFront {
     }
 }
 
+/// How a signature through the key storage provider went (see [`ngc_sign`]).
+enum Ngc {
+    Signed(Vec<u8>),
+    Cancelled,
+    Failed,
+}
+
+/// Signs `data` with the Hello key `cred` (named `name`) through Windows' key storage provider
+/// (NCrypt's "Microsoft Passport Key Storage Provider") instead of `RequestSignAsync`, so Windows
+/// Hello's dialog shows `text` (NCRYPT_USE_CONTEXT_PROPERTY) over `owner`, where WinRT's call shows
+/// only "Making sure it's you". It's the same key and the same signature (RSA PKCS#1 v1.5 over
+/// SHA-256, deterministic: the bytes are identical, so the vault's unlock key doesn't change).
+///
+/// The key is found by name and then checked against `cred`'s own public key; None when it can't be
+/// found, opened or matched (the caller signs the WinRT way instead), so this can only ever add the
+/// text, never use another key.
+/// An NCrypt handle, freed when dropped.
+struct NgcHandle(windows::Win32::Security::Cryptography::NCRYPT_HANDLE);
+
+impl Drop for NgcHandle {
+    fn drop(&mut self) {
+        if self.0 .0 != 0 {
+            let _ = unsafe { windows::Win32::Security::Cryptography::NCryptFreeObject(self.0) };
+        }
+    }
+}
+
+/// Keylo's Hello key, opened through the key storage provider (see [`ngc_sign`]).
+struct NgcKey {
+    key: NgcHandle,
+    _provider: NgcHandle,
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
+/// Finds the Hello key `cred` (named `name`) in the key storage provider: by name, then checked
+/// against `cred`'s own public key. Shows nothing. None when it can't be found, opened or matched.
+fn ngc_key(cred: &KeyCredential, name: &str) -> Option<NgcKey> {
+    use windows::core::PCWSTR;
+    use windows::Security::Cryptography::Core::CryptographicPublicKeyBlobType;
+    use windows::Win32::Security::Cryptography::*;
+    // The key as WinRT sees it, in the form NCrypt exports (BCRYPT_RSAKEY_BLOB).
+    let expected = buffer_bytes(&cred.RetrievePublicKeyWithBlobType(CryptographicPublicKeyBlobType::BCryptPublicKey).ok()?).ok()?;
+    unsafe {
+        let mut prov = NCRYPT_PROV_HANDLE::default();
+        NCryptOpenStorageProvider(&mut prov, MS_NGC_KEY_STORAGE_PROVIDER, 0).ok()?;
+        let provider = NgcHandle(NCRYPT_HANDLE(prov.0));
+        // Its full name is "<user SID>//<scope>//<name>": every key ending in "//<name>".
+        let suffix = format!("//{name}");
+        let mut names: Vec<Vec<u16>> = Vec::new();
+        let mut state: *mut core::ffi::c_void = std::ptr::null_mut();
+        loop {
+            let mut kn: *mut NCryptKeyName = std::ptr::null_mut();
+            if NCryptEnumKeys(prov, PCWSTR::null(), &mut kn, &mut state, NCRYPT_SILENT_FLAG).is_err() || kn.is_null() {
+                break;
+            }
+            let n = (*kn).pszName.to_string().unwrap_or_default();
+            let _ = NCryptFreeBuffer(kn as _);
+            if n.ends_with(&suffix) {
+                names.push(wide(&n));
+            }
+        }
+        if !state.is_null() {
+            let _ = NCryptFreeBuffer(state);
+        }
+        // The one whose public key is cred's.
+        let mut found: Option<NgcHandle> = None;
+        for n in &names {
+            let mut key = NCRYPT_KEY_HANDLE::default();
+            // Not silent: a key opened silently stays silent, and then can't show Hello's dialog to
+            // sign. Opening it asks for nothing; only signing does.
+            if NCryptOpenKey(prov, &mut key, PCWSTR(n.as_ptr()), CERT_KEY_SPEC(0), NCRYPT_FLAGS(0)).is_err() {
+                continue;
+            }
+            let handle = NgcHandle(NCRYPT_HANDLE(key.0));
+            let mut len = 0u32;
+            if NCryptExportKey(key, None, BCRYPT_RSAPUBLIC_BLOB, None, None, &mut len, NCRYPT_SILENT_FLAG).is_err() {
+                continue;
+            }
+            let mut blob = vec![0u8; len as usize];
+            if NCryptExportKey(key, None, BCRYPT_RSAPUBLIC_BLOB, None, Some(&mut blob), &mut len, NCRYPT_SILENT_FLAG).is_err() {
+                continue;
+            }
+            blob.truncate(len as usize);
+            if blob == expected {
+                found = Some(handle);
+                break;
+            }
+        }
+        Some(NgcKey { key: found?, _provider: provider })
+    }
+}
+
+/// Signs `data` with `key` (from [`ngc_key`]): Windows Hello's dialog shows `text`, over `owner`.
+fn ngc_sign(key: &NgcKey, data: &[u8], text: &str, owner: isize) -> Option<Ngc> {
+    use sha2::Digest;
+    use windows::Win32::Foundation::NTE_USER_CANCELLED;
+    use windows::Win32::Security::Cryptography::*;
+    let key = &key.key;
+    unsafe {
+        let k = NCRYPT_KEY_HANDLE(key.0 .0);
+        if owner != 0 {
+            let _ = NCryptSetProperty(key.0, NCRYPT_WINDOW_HANDLE_PROPERTY, &owner.to_ne_bytes(), NCRYPT_FLAGS(0));
+        }
+        let text = wide(text);
+        let bytes = std::slice::from_raw_parts(text.as_ptr().cast::<u8>(), text.len() * 2);
+        NCryptSetProperty(key.0, NCRYPT_USE_CONTEXT_PROPERTY, bytes, NCRYPT_FLAGS(0)).ok()?;
+
+        let hash = sha2::Sha256::digest(data);
+        let pad = BCRYPT_PKCS1_PADDING_INFO { pszAlgId: BCRYPT_SHA256_ALGORITHM };
+        let pad = Some(&pad as *const BCRYPT_PKCS1_PADDING_INFO as *const core::ffi::c_void);
+        let mut len = 0u32;
+        // Sizing asks for nothing; only the signing itself shows Hello's dialog.
+        NCryptSignHash(k, pad, &hash, None, &mut len, NCRYPT_PAD_PKCS1_FLAG).ok()?;
+        let mut sig = vec![0u8; len as usize];
+        Some(match NCryptSignHash(k, pad, &hash, Some(&mut sig), &mut len, NCRYPT_PAD_PKCS1_FLAG) {
+            Ok(()) => {
+                sig.truncate(len as usize);
+                Ngc::Signed(sig)
+            }
+            Err(e) if e.code() == NTE_USER_CANCELLED => Ngc::Cancelled,
+            Err(_) => Ngc::Failed,
+        })
+    }
+}
+
 /// Signs the fixed challenge with the Hello key (one gesture) and returns the raw signature bytes.
 fn sign(cred: &KeyCredential, what: &str) -> Result<Vec<u8>> {
-    let buf = w(ibuffer(CHALLENGE))?;
-    // Hello's dialog here can't show text: say what it's for (see on_hello_prompt).
-    let _notice = crate::HelloNoticeGuard::show(what);
+    // Hello's own dialog says what it's for where it can (see ngc_sign); Keylo's card says it otherwise,
+    // and either way says how it went, a moment after (see on_hello_prompt).
+    let ngc = ngc_key(cred, KEY_NAME);
+    let mut notice = crate::HelloNoticeGuard::show(what, ngc.is_some());
     let _front = HelloInFront::start();
+    match ngc.as_ref().and_then(|k| ngc_sign(k, CHALLENGE, &format!("Keylo: {what}"), 0)) {
+        Some(Ngc::Signed(sig)) => {
+            notice.confirmed();
+            return Ok(sig);
+        }
+        Some(Ngc::Cancelled) => bail!("Windows Hello was cancelled."),
+        // Anything else: the WinRT way below, without the text.
+        Some(Ngc::Failed) | None => {}
+    }
+    let buf = w(ibuffer(CHALLENGE))?;
     let res = w(w(cred.RequestSignAsync(&buf))?.join())?;
     match w(res.Status())? {
-        KeyCredentialStatus::Success => w(buffer_bytes(&w(res.Result())?)),
+        KeyCredentialStatus::Success => {
+            notice.confirmed();
+            w(buffer_bytes(&w(res.Result())?))
+        }
         KeyCredentialStatus::UserCanceled => bail!("Windows Hello was cancelled."),
         s => bail!("Windows Hello signing failed (status {:?}).", s),
     }
@@ -302,21 +444,36 @@ impl keylo_core::platform::PresenceKey for PolicyKey {
 
     fn sign(
         &self,
-        _owner: isize,
+        owner: isize,
         message: &str,
         data: &[u8],
     ) -> std::result::Result<Vec<u8>, (keylo_core::platform::VerificationResult, Option<String>)> {
         use keylo_core::platform::VerificationResult as V;
-        // Hello's signing dialog can't show Keylo's text: the app (or the terminal) says what it's for.
-        let _notice = (!message.is_empty()).then(|| crate::HelloNoticeGuard::show(message));
-        // Hello's dialog here has no owner window (see HelloInFront): make sure it's the one in front.
-        let _front = HelloInFront::start();
         let cred = match open_policy(true) {
             Ok(Some(c)) => c,
             Ok(None) => return Err((V::Unavailable, None)),
             Err(e) if e.to_string().contains("cancelled") => return Err((V::Canceled, None)),
             Err(e) => return Err((V::Unavailable, Some(e.to_string()))),
         };
+        // Hello's own dialog says what it's for where it can (see ngc_sign); Keylo's card (or the
+        // terminal) says it otherwise, and the app says how it went, a moment after.
+        let ngc = ngc_key(&cred, POLICY_KEY_NAME);
+        let mut notice = (!message.is_empty()).then(|| crate::HelloNoticeGuard::show(message, ngc.is_some()));
+        // Hello's dialog may have no owner window (see HelloInFront): make sure it's the one in front.
+        let _front = HelloInFront::start();
+        let text = if message.is_empty() { "Keylo: approve a change to Keylo's settings" } else { message };
+        match ngc.as_ref().and_then(|k| ngc_sign(k, data, text, owner)) {
+            Some(Ngc::Signed(sig)) => {
+                if let Some(n) = notice.as_mut() {
+                    n.confirmed();
+                }
+                *self.public.lock().unwrap() = public_of(&cred).ok();
+                return Ok(sig);
+            }
+            Some(Ngc::Cancelled) => return Err((V::Canceled, None)),
+            // Anything else: the WinRT way below, without the text.
+            Some(Ngc::Failed) | None => {}
+        }
         let run = || -> windows::core::Result<(KeyCredentialStatus, Option<Vec<u8>>)> {
             let res = cred.RequestSignAsync(&ibuffer(data)?)?.join()?;
             let status = res.Status()?;
@@ -325,6 +482,9 @@ impl keylo_core::platform::PresenceKey for PolicyKey {
         };
         match run() {
             Ok((KeyCredentialStatus::Success, Some(sig))) => {
+                if let Some(n) = notice.as_mut() {
+                    n.confirmed();
+                }
                 *self.public.lock().unwrap() = public_of(&cred).ok();
                 Ok(sig)
             }

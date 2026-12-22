@@ -1,8 +1,9 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { Check, Monitor, Moon, Sun } from "lucide-react";
+import { Check, Monitor, Moon, Sun, Palette, SunMoon } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Run } from "../App";
 import { MODES, saveAppearance, THEMES, type Appearance, type ThemeMode } from "../theme";
+import Loading from "./Loading";
 
 const MODE_ICON: Record<ThemeMode, typeof Sun> = { System: Monitor, Light: Sun, Dark: Moon };
 const MODE_HELP: Record<ThemeMode, string> = {
@@ -27,12 +28,12 @@ export default function AppearanceSection({ run }: { run: Run }) {
     if (saved) setCurrent(saved);
   };
 
-  if (!current) return null;
+  if (!current) return <Loading />;
   const accent = THEMES.find((t) => t.value === current.theme)?.swatch ?? THEMES[0].swatch;
   return (
     <>
       <section className="card">
-        <h2>Light or dark</h2>
+        <h2><SunMoon size={18} aria-hidden /> Light or dark</h2>
         <p className="muted">Changes right away.</p>
         <div className="choice-tiles appearance-tiles" role="radiogroup" aria-label="Light or dark">
           {MODES.map((m) => {
@@ -53,7 +54,7 @@ export default function AppearanceSection({ run }: { run: Run }) {
       </section>
 
       <section className="card">
-        <h2>Theme</h2>
+        <h2><Palette size={18} aria-hidden /> Theme</h2>
         <p className="muted">The accent color and the tint of the surfaces.</p>
         <div className="theme-row" role="radiogroup" aria-label="Theme">
           {THEMES.map((t) => {

@@ -14,3 +14,5 @@ release notes and the app's update prompt when this is merged. Leave out tests a
 <!-- The keylo.dev pages changed, or why none needed to. -->
 
 ## Tests
+
+<!-- How you tested it. Run scripts/precheck.sh first: it runs the security scans and tests CI runs. -->

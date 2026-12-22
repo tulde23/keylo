@@ -53,7 +53,7 @@ export function PaperExportDialog({ run, onClose }: { run: Run; onClose: () => v
         <PrintSheet title="Keylo paper copy">
           <PaperPages sheet={sheet} />
         </PrintSheet>
-        <Modal title="Print" onClose={onClose}
+        <Modal icon={Printer} title="Print" onClose={onClose}
           footer={<>
             <button className="button" onClick={() => api.printPage().catch(() => {})}><Printer size={15} aria-hidden /> Print again</button>
             <button className="button primary" onClick={onClose}>Done</button>
@@ -74,7 +74,7 @@ export function PaperExportDialog({ run, onClose }: { run: Run; onClose: () => v
 
   const count = picked.size;
   return (
-    <Modal title="Print a paper copy" onClose={onClose} wide
+    <Modal icon={Printer} title="Print a paper copy" onClose={onClose} wide
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button primary" disabled={busy || count === 0} onClick={print}>

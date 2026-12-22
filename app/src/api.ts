@@ -226,6 +226,8 @@ export interface VaultProvider {
   settings: ProviderSetting[];
   environments: VaultEnvironment[];
   defaultEnvironment: string | null;
+  /** Why it can't be searched yet (its program isn't installed, or a setting it needs is blank). */
+  unavailable: string | null;
 }
 
 export interface ProviderInput {
@@ -754,6 +756,8 @@ export interface ImportedLogin {
   /** The default in a plan; what was done in an import. */
   choice: ImportChoice;
   warnings: string[];
+  /** The tags it gets: where it came from ("1password"), then the export's own. */
+  tags: string[];
 }
 
 export interface PasswordImport {
@@ -971,9 +975,25 @@ export interface BrowserStatus {
 }
 
 /** Settings → SSH agent: one SSH key secret and whether the agent offers it. */
+export type SshOffer = "always" | "hosts" | "never";
+
+/** Git commit signing with an SSH key (global Git settings). */
+export interface GitSigning {
+  /** Git signs commits with this key. */
+  on: boolean;
+  /** Git signs with another SSH key (its public key line). */
+  otherKey?: string;
+  /** Keylo changed the settings and can put them back. */
+  canRestore: boolean;
+  /** Git isn't installed. */
+  noGit: boolean;
+}
+
 export interface SshKeyStatus {
   name: string;
-  offer: "always" | "never";
+  offer: SshOffer;
+  /** The servers it may sign in to (its Host field, its own and its folders' rules); empty: any. */
+  hosts: string[];
   /** "ready", or "no public key" (Keylo can fill it in from the private key). */
   state: string;
   /** "ED25519 SHA256:…", when the public key is known. */
@@ -1366,11 +1386,23 @@ export const api = {
   paperSheet: (names: string[]) => invoke<PaperSheet>("paper_sheet", { names }),
   /** The system print dialog for this window (it has Save as PDF). */
   printPage: () => invoke<void>("print_page"),
+  /** The agent's status, without WSL (its `wsl` is empty): see sshAgentWsl. */
   sshAgentStatus: () => invoke<SshAgentStatus>("ssh_agent_status"),
+  /** The WSL distributions and whether each is set up. Slow on a cold start: each one is started. */
+  sshAgentWsl: () => invoke<SshWslDistro[]>("ssh_agent_wsl"),
   /** Asks for Windows Hello / Touch ID. */
   sshAgentSetEnabled: (enabled: boolean) => invoke<SshAgentStatus>("ssh_agent_set_enabled", { enabled }),
-  sshAgentSetOffer: (name: string, offer: "always" | "never") => invoke<SshAgentStatus>("ssh_agent_set_offer", { name, offer }),
+  sshAgentSetOffer: (name: string, offer: SshOffer) => invoke<SshAgentStatus>("ssh_agent_set_offer", { name, offer }),
   /** Fills in missing public keys from the private keys; returns the keys it couldn't read, with why. */
+  /** Makes a new SSH key in the vault: Ed25519, or RSA (4096 bits). Returns its public key line. */
+  sshAgentNewKey: (input: { name: string; kind: "ed25519" | "rsa"; host: string | null; username: string | null; offer: boolean }) =>
+    invoke<{ publicKey: string; status: SshAgentStatus }>("ssh_agent_new_key", { input }),
+  /** Opens where you add an SSH key on GitHub or GitLab. */
+  sshAgentOpenKeyPage: (site: "github" | "gitlab") => invoke<void>("ssh_agent_open_key_page", { site }),
+  /** Whether Git signs commits with this SSH key. */
+  sshAgentGitSigning: (name: string) => invoke<GitSigning>("ssh_agent_git_signing", { name }),
+  sshAgentSetupGitSigning: (name: string) => invoke<GitSigning>("ssh_agent_setup_git_signing", { name }),
+  sshAgentRestoreGitSigning: (name: string) => invoke<GitSigning>("ssh_agent_restore_git_signing", { name }),
   sshAgentFillPublicKeys: () => invoke<[SshAgentStatus, [string, string][]]>("ssh_agent_fill_public_keys"),
   sshAgentSetupSshConfig: () => invoke<SshAgentStatus>("ssh_agent_setup_ssh_config"),
   /** Windows asks for an administrator's approval. */
@@ -1569,6 +1601,10 @@ export const api = {
   linkDescribe: (providerId: string, item: LinkedItem, scope: LinkScope, severalLocations: boolean) =>
     invoke<LinkProposal>("link_describe", { providerId, item, scope, severalLocations }),
   createLinks: (input: LinkInput) => invoke<{ created: string[]; failed: string[] }>("create_links", { input }),
+  /** Copies the items' values into Keylo (one approval); "keylo://vault-import-progress" reports { done, total, current }. */
+  importFromVault: (input: { providerId: string; scope: LinkScope; items: LinkedItem[]; category: string | null }) =>
+    invoke<PasswordImport>("import_from_vault", { input }),
+  stopVaultImport: () => invoke<void>("stop_vault_import"),
   pushPreview: (providerId: string, name: string) => invoke<PushPreview>("push_preview", { providerId, name }),
   pushSecret: (providerId: string, name: string) => invoke<PushResult>("push_secret", { providerId, name }),
   mfaProviders: () => invoke<MfaProvider[]>("mfa_providers"),

@@ -3,6 +3,7 @@ import { CheckCircle2, Terminal, X, XCircle } from "lucide-react";
 import { api, type CliStatus } from "../api";
 import type { Run } from "../App";
 import { useToast } from "./ui";
+import Loading from "./Loading";
 
 const CARD_DISMISSED = "keylo.cliCardDismissed";
 
@@ -24,7 +25,7 @@ export default function CommandLineSection({ run }: { run: Run }) {
     }
   };
 
-  if (!status) return null;
+  if (!status) return <Loading />;
   const ok = status.state === "this";
   return (
     <section className="card">

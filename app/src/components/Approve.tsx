@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Fingerprint, ShieldAlert } from "lucide-react";
+import { Fingerprint, ShieldAlert, HelpCircle, MessageSquare, Terminal } from "lucide-react";
 import { api, message, type Approval } from "../api";
 
 /** keylow --approve: an agent asks to use secrets its key doesn't cover. Exits with the answer. */
@@ -56,7 +56,7 @@ export default function Approve() {
       </header>
       {request.untrusted && (
         <section className="approve-untrusted" role="note">
-          <h2>Why Keylo is asking</h2>
+          <h2><HelpCircle size={18} aria-hidden /> Why Keylo is asking</h2>
           <p className="approve-text">{request.untrusted}</p>
           <p className="muted small-text">If you didn't expect this request, deny it. <strong>Allow and trust again</strong> also stops these checks for the rest of this agent's session.</p>
         </section>
@@ -66,13 +66,13 @@ export default function Approve() {
       </ul>
       {request.command && (
         <section>
-          <h2>{request.change ? "Request" : "Command"}</h2>
+          <h2><Terminal size={18} aria-hidden /> {request.change ? "Request" : "Command"}</h2>
           <pre className="approve-text">{request.command}</pre>
         </section>
       )}
       {request.reason && (
         <section>
-          <h2>Reason given by the agent</h2>
+          <h2><MessageSquare size={18} aria-hidden /> Reason given by the agent</h2>
           <p className="approve-text">“{request.reason.trim()}”</p>
         </section>
       )}

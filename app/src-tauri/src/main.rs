@@ -246,6 +246,8 @@ fn main() {
             vaults::link_search,
             vaults::link_describe,
             vaults::create_links,
+            vaults::import_from_vault,
+            vaults::stop_vault_import,
             vaults::push_preview,
             vaults::push_secret,
             transfer::take_startup_import,
@@ -279,6 +281,7 @@ fn main() {
             updates::open_feedback,
             browser::browser_status,
             ssh_agent::ssh_agent_status,
+            ssh_agent::ssh_agent_wsl,
             ssh_agent::ssh_agent_set_enabled,
             ssh_agent::ssh_agent_set_offer,
             ssh_agent::ssh_agent_fill_public_keys,
@@ -291,6 +294,11 @@ fn main() {
             ssh_agent::ssh_agent_restore_wsl,
             ssh_agent::ssh_agent_wsl_install_socat,
             ssh_agent::ssh_agent_open_wsl,
+            ssh_agent::ssh_agent_new_key,
+            ssh_agent::ssh_agent_open_key_page,
+            ssh_agent::ssh_agent_git_signing,
+            ssh_agent::ssh_agent_setup_git_signing,
+            ssh_agent::ssh_agent_restore_git_signing,
             browser::browser_connect,
             browser::browser_disconnect,
             browser::browser_links,
@@ -376,10 +384,15 @@ fn main() {
         ])
         .setup(move |app| {
             // Some Windows Hello dialogs can't show what they're for (unlocking, approving a rules
-            // change): the window says it instead while one is open.
+            // change, an SSH signature): the window says it instead while one is open, and for a few
+            // seconds after, with how it went ({ what } on opening, { confirmed } on closing).
             let notice = app.handle().clone();
-            keylo_platform::on_hello_prompt(move |what| {
-                let _ = notice.emit("keylo://hello-prompt", what);
+            keylo_platform::on_hello_prompt(move |prompt| {
+                let payload = match prompt {
+                    keylo_platform::HelloPrompt::Open { what, in_prompt } => serde_json::json!({ "what": what, "inPrompt": in_prompt }),
+                    keylo_platform::HelloPrompt::Closed { confirmed } => serde_json::json!({ "confirmed": confirmed }),
+                };
+                let _ = notice.emit("keylo://hello-prompt", payload);
             });
             // The main window only: an approval window runs beside it, and a second launch has
             // already handed over to the running app (single-instance) before setup.

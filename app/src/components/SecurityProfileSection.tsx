@@ -1,8 +1,10 @@
 import { api, type SecurityProfile } from "../api";
+import { ShieldHalf, Timer } from "lucide-react";
 import type { Run } from "../App";
 import { describe, LEVELS, levelInfo, USAGES, type Level, type Usage } from "../profile";
 import Shield from "./Shield";
 import { useToast } from "./ui";
+import Loading from "./Loading";
 
 /**
  * Settings → Security profile: the level (Relaxed to Paranoid) with what it sets, Custom when a
@@ -17,7 +19,7 @@ export default function SecurityProfileSection({ profile, verifierName, score, r
   onChanged: (p: SecurityProfile) => void;
 }) {
   const toast = useToast();
-  if (!profile) return null;
+  if (!profile) return <Loading />;
   const custom = profile.level === null;
   const shown = custom ? null : levelInfo(profile.level);
   const base = levelInfo(profile.nearest)!;
@@ -87,7 +89,7 @@ export default function SecurityProfileSection({ profile, verifierName, score, r
       </section>
 
       <section className="card" aria-label="Where to keep 2FA codes">
-        <h2>Where to keep 2FA codes</h2>
+        <h2><Timer size={18} aria-hidden /> Where to keep 2FA codes</h2>
         <p className="muted">
           Keylo can keep a login's one-time code next to its password. That's handy, but anyone who gets into Keylo then has
           both. For your email, bank and other key accounts, a passkey or a separate authenticator app is safer. Doctor lists
@@ -115,7 +117,7 @@ export default function SecurityProfileSection({ profile, verifierName, score, r
       </section>
 
       <section className="card" aria-label="How will you use Keylo?">
-        <h2>How will you use Keylo?</h2>
+        <h2><ShieldHalf size={18} aria-hidden /> How will you use Keylo?</h2>
         <p className="muted">
           What you leave out is refused outright, not just hidden: the keylo command, agents and apps get a short message saying
           why, and Activity lists each try. The browser extension and your phone's autofill always work.

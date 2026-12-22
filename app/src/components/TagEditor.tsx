@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Hash, Plus, X } from "lucide-react";
+import { Hash, Plus, X, Tag, Trash2 } from "lucide-react";
 import { Modal } from "./ui";
 import { cleanTag, MAX_TAG_LENGTH, MAX_TAGS, sameTag, tagsProblem } from "../tags";
 
@@ -93,7 +93,7 @@ export function TagPickDialog({ mode, count, suggestions, onClose, onPick }: {
   };
   const what = count === 1 ? "1 secret" : `${count} secrets`;
   return (
-    <Modal title={mode === "add" ? `Add a tag to ${what}` : `Remove a tag from ${what}`} onClose={onClose}
+    <Modal icon={Tag} title={mode === "add" ? `Add a tag to ${what}` : `Remove a tag from ${what}`} onClose={onClose}
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button primary" disabled={!clean || tooLong || busy} onClick={go}>{mode === "add" ? "Add tag" : "Remove tag"}</button>
@@ -132,7 +132,7 @@ export function TagManageDialog({ tag, count, mode, onClose, onRename, onDelete 
   };
   if (mode === "delete") {
     return (
-      <Modal title={`Delete the tag ${tag}?`} onClose={onClose}
+      <Modal icon={Trash2} danger title={`Delete the tag ${tag}?`} onClose={onClose}
         footer={<>
           <button className="button" onClick={onClose}>Cancel</button>
           <button className="button danger" disabled={busy} onClick={go}>Delete tag</button>
@@ -142,7 +142,7 @@ export function TagManageDialog({ tag, count, mode, onClose, onRename, onDelete 
     );
   }
   return (
-    <Modal title={`Rename the tag ${tag}`} onClose={onClose}
+    <Modal icon={Tag} title={`Rename the tag ${tag}`} onClose={onClose}
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button primary" disabled={!clean || tooLong || clean === tag || busy} onClick={go}>Rename</button>

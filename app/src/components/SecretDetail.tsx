@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Bot, Check, ChevronDown, Palette, Copy, Download, Expand, ExternalLink, Eye, EyeOff, FileText, FileUp, FolderInput, Globe, History, KeyRound, Link2, ListChecks, Lock, Monitor, MoreHorizontal, Pencil, Pin, PinOff, Plus, RotateCcw, Send, ShieldAlert, Sparkles, Terminal, Trash2, X, Zap } from "lucide-react";
+import { Bot, Check, ChevronDown, Palette, Copy, Download, Expand, ExternalLink, Eye, EyeOff, FileText, FileUp, FolderInput, Globe, History, KeyRound, Link2, ListChecks, Lock, Monitor, MoreHorizontal, Pencil, Pin, PinOff, Plus, RotateCcw, Send, ShieldAlert, Sparkles, Terminal, Trash2, X, Zap, Activity, UserRound, Users, Upload } from "lucide-react";
 import { api, dateLabel, formatBytes, POLICY_DENY_ALL, type AccessKey, type AppInfo, type CategorySummary, type AccountKindInfo, type EarlierValue, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import CommandBuilder, { type CommandPreset } from "./CommandBuilder";
 import { mergeBursts, toEntry, type Entry } from "./ActivityView";
@@ -13,6 +13,8 @@ import InfoTip from "./InfoTip";
 import { openPolicyReview } from "./PolicyReview";
 import { PhotoView, photoRows } from "./PhotoCard";
 import { TagEditor } from "./TagEditor";
+import { SshKeyBox } from "./SshKeyParts";
+import Loading from "./Loading";
 
 /** File kinds the window can show (photos, PDFs). Keylo checks the bytes and name again before it
  *  sends any (see keylo_core::binary::preview_mime): keys and certificates are never shown. */
@@ -112,6 +114,8 @@ export default function SecretDetail(props: {
   onOpenTag?: (tag: string) => void;
   /** Opens an access key on the Agents page. */
   onOpenKey?: (keyId: string) => void;
+  /** The tab to open on (Details when not given). */
+  initialTab?: "details" | "use" | "rules" | "history";
   /** Opens Security → Activity searched for this secret (History's "See all"). */
   onActivityFor?: (q: string) => void;
 }) {
@@ -126,8 +130,9 @@ export default function SecretDetail(props: {
   const [providers, setProviders] = useState<VaultProvider[]>([]);
   const [pushing, setPushing] = useState<VaultProvider | null>(null);
   const [styling, setStyling] = useState(false);
-  // Details first, every time a secret opens (the panel is made anew for each secret).
-  const [tab, setTab] = useState<"details" | "use" | "rules" | "history">("details");
+  // Details first, every time a secret opens (the panel is made anew for each secret), unless the
+  // place that opened it asked for a tab.
+  const [tab, setTab] = useState<"details" | "use" | "rules" | "history">(props.initialTab ?? "details");
   // "Passwords only" has no Use tab: back to Details if it was open.
   useEffect(() => { if (props.usage === "passwords" && tab === "use") setTab("details"); }, [props.usage, tab]);
   const tabsId = useId();
@@ -545,7 +550,10 @@ export default function SecretDetail(props: {
             <VisibilityBox secret={secret} run={run} onChanged={props.onChanged} />
             {showBroker && (
               <>
-                <EgressBox secret={{ ...secret, egress: own.egress }} inherited={inheritedEgress} run={run} onChanged={props.onChanged} />
+                {secret.type === "ssh_key"
+                  // An SSH key's rules are the servers it may sign in to (Keylo's SSH agent).
+                  ? <SshKeyBox secret={{ ...secret, egress: own.egress }} inherited={inheritedEgress} run={run} onChanged={props.onChanged} />
+                  : <EgressBox secret={{ ...secret, egress: own.egress }} inherited={inheritedEgress} run={run} onChanged={props.onChanged} />}
                 <CommandBox secret={{ ...secret, commands: own.commands }} inherited={inheritedCommands} run={run} onChanged={props.onChanged} />
               </>
             )}
@@ -564,7 +572,7 @@ export default function SecretDetail(props: {
       {pushing && <PushDialog provider={pushing} name={secret.name} run={run} onClose={() => setPushing(null)} />}
 
       {confirmDelete && (
-        <Modal
+        <Modal icon={Trash2} danger
           title={`Delete '${secret.name}'?`}
           onClose={() => setConfirmDelete(false)}
           footer={
@@ -600,7 +608,7 @@ function KeysBox({ secret, onOpenKey }: { secret: Secret; onOpenKey?: (keyId: st
   const list = secret.appOnly ? [] : keys.filter((k) => !k.app && !k.sandboxed && covers(k));
   return (
     <div className="visibility-box keys-box">
-      <h3>Access keys that can use it</h3>
+      <h3><KeyRound size={15} aria-hidden /> Access keys that can use it</h3>
       {secret.appOnly ? (
         <p className="muted small-text">None. Only the Keylo app can use it.</p>
       ) : list.length === 0 ? (
@@ -661,7 +669,7 @@ function AccountKindBox({ name, updatedAt, run }: { name: string; updatedAt: str
   return (
     <div className="visibility-box account-kind-box">
       <div className="visibility-top">
-        <h3>Account <InfoTip topic="secret.accountKind" /></h3>
+        <h3><UserRound size={15} aria-hidden /> Account <InfoTip topic="secret.accountKind" /></h3>
       </div>
       <dl className="acct-list">
         <dt>Kind</dt>
@@ -724,7 +732,7 @@ function VisibilityBox({ secret, run, onChanged }: { secret: Secret; run: Run; o
   return (
     <div className={`visibility-box${appOnly ? " app-only" : ""}`}>
       <div className="visibility-top">
-        <h3>Who can use it</h3>
+        <h3><Users size={15} aria-hidden /> Who can use it</h3>
         <div className="visibility-choice" role="radiogroup" aria-label="Who can use it">
           <button role="radio" aria-checked={appOnly} className={appOnly ? "active" : ""} disabled={byFolder} onClick={() => choose(true)}>
             <Monitor size={14} /> Keylo app only
@@ -777,7 +785,7 @@ function EgressBox({ secret, inherited, run, onChanged }: { secret: Secret; inhe
       <div className="egress-top">
         <span className="egress-glyph"><Globe size={16} /></span>
         <div className="egress-lead">
-          <h3>Where agents can send it</h3>
+          <h3><Globe size={15} aria-hidden /> Where agents can send it</h3>
           <p className="muted">
             {!limited
               ? <><b className="state-open">Anywhere.</b> An agent using <code>call_with_secrets</code> can send this secret to any site. Limit it to the sites you trust and every other request is blocked before the value is read.</>
@@ -865,7 +873,7 @@ function CommandBox({ secret, inherited, run, onChanged }: { secret: Secret; inh
       <div className="egress-top">
         <span className="egress-glyph"><Terminal size={16} /></span>
         <div className="egress-lead">
-          <h3>Which commands can use it</h3>
+          <h3><Terminal size={15} aria-hidden /> Which commands can use it</h3>
           <p className="muted">
             {!limited
               ? <><b className="state-open">Any command.</b> An agent using <code>run_with_secrets</code> can hand this secret to any program. Limit it to the commands you trust and every other command is blocked before the value is read.</>
@@ -943,7 +951,7 @@ function StyleDialog({ secret, type, category, run, onClose, onSaved }: {
     if (saved) await onSaved();
   };
   return (
-    <Modal title={`Icon and color for ${leaf(secret.name)}`} onClose={onClose}
+    <Modal icon={Palette} title={`Icon and color for ${leaf(secret.name)}`} onClose={onClose}
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button primary" onClick={save} disabled={!changed || busy}>Save</button>
@@ -1038,7 +1046,7 @@ function PushDialog({ provider, name, run, onClose }: { provider: VaultProvider;
   };
 
   return (
-    <Modal title={`Push to ${provider.name}`} onClose={onClose}
+    <Modal icon={Upload} title={`Push to ${provider.name}`} onClose={onClose}
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button primary" disabled={!preview || busy} onClick={push}>
@@ -1222,18 +1230,18 @@ function SecretHistory({ name, earlier, passwords, run, onActivityFor }: {
     <div className="history-stack">
       {earlier && (
         <div className="visibility-box">
-          <h3>Earlier {passwords ? "passwords" : "values"}</h3>
+          <h3><History size={15} aria-hidden /> Earlier {passwords ? "passwords" : "values"}</h3>
           <EarlierPasswords name={name} passwords={passwords} run={run} />
         </div>
       )}
       <div className="visibility-box">
         <div className="visibility-top">
-          <h3>Activity</h3>
+          <h3><Activity size={15} aria-hidden /> Activity</h3>
           {onActivityFor && entries && entries.length > 0 && (
             <button type="button" className="linklike small-text" onClick={() => onActivityFor(name)}>See all in Activity</button>
           )}
         </div>
-        {entries === null ? <p className="muted small-text">Loading…</p>
+        {entries === null ? <Loading inline />
           : entries.length === 0 ? <p className="muted small-text">Nothing yet. Uses and changes show here.</p>
           : (
             <ul className="history-list">

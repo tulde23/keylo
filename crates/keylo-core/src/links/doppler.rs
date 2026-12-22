@@ -174,6 +174,14 @@ impl Doppler {
 }
 
 impl VaultProvider for Doppler {
+    fn program(&self) -> &'static str {
+        "doppler"
+    }
+
+    fn not_installed(&self) -> String {
+        not_installed()
+    }
+
     fn id(&self) -> &'static str {
         "doppler"
     }

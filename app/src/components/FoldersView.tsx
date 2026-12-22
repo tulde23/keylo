@@ -847,7 +847,7 @@ export default function FoldersView(props: {
         const ok = !!newFolder.name.trim() && !problem;
         const create = () => { if (ok) void createFolder(newFolder.parent, newFolder.name, newFolder.color); };
         return (
-          <Modal title={newFolder.parent ? `New folder in ${leaf(newFolder.parent)}` : "New folder"} onClose={() => setNewFolder(null)}
+          <Modal icon={FolderPlus} title={newFolder.parent ? `New folder in ${leaf(newFolder.parent)}` : "New folder"} onClose={() => setNewFolder(null)}
             footer={<>
               <button type="button" className="button" onClick={() => setNewFolder(null)}>Cancel</button>
               <button type="button" className="button primary" disabled={!ok || busy} onClick={create}>Create folder</button>
@@ -1074,7 +1074,7 @@ function FolderStyleDialog({ path, summary, node, sites, onClose, onSave }: {
   const t = tint(color ?? parentColor);
   const save = async () => { setBusy(true); await onSave(icon, color); setBusy(false); };
   return (
-    <Modal title={`Icon and color for ${leaf(path)}`} onClose={onClose}
+    <Modal icon={Palette} title={`Icon and color for ${leaf(path)}`} onClose={onClose}
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button primary" onClick={() => void save()} disabled={!changed || busy}>Save</button>

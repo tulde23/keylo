@@ -143,6 +143,89 @@ impl AgentKey {
     }
 }
 
+/// The kind of key [`generate`] makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewKind {
+    /// The default: short, fast, and what GitHub and GitLab suggest.
+    Ed25519,
+    /// For servers that take only RSA.
+    Rsa4096,
+}
+
+/// Makes a new key: its private key in OpenSSH's format (what `ssh-keygen` writes; no passphrase,
+/// as Keylo's vault protects it) and its public key line, ending in `comment`. The private key is
+/// read back and used to sign before it's returned, so what's saved is what the agent can use.
+pub fn generate(kind: NewKind, comment: &str) -> Result<(Zeroizing<String>, String), KeyError> {
+    use ssh_key::private::{Ed25519Keypair, RsaKeypair, RsaPrivateKey};
+    let failed = || err("Keylo couldn't make the key.");
+    let data = match kind {
+        NewKind::Ed25519 => {
+            let mut seed = Zeroizing::new([0u8; 32]);
+            aws_lc_rs::rand::fill(&mut *seed).map_err(|_| failed())?;
+            let pair = Ed25519KeyPair::from_seed_unchecked(&*seed).map_err(|_| failed())?;
+            // ssh-key takes the seed and the public key together.
+            let mut both = Zeroizing::new([0u8; 64]);
+            both[..32].copy_from_slice(&*seed);
+            both[32..].copy_from_slice(pair.public_key().as_ref());
+            KeypairData::Ed25519(Ed25519Keypair::from_bytes(&both).map_err(|_| failed())?)
+        }
+        NewKind::Rsa4096 => {
+            use aws_lc_rs::encoding::AsDer;
+            let pair = aws_lc_rs::rsa::KeyPair::generate(aws_lc_rs::rsa::KeySize::Rsa4096).map_err(|_| failed())?;
+            let pkcs8 = pair.as_der().map_err(|_| failed())?;
+            // PKCS#8 holds PKCS#1: version, n, e, d, p, q, dp, dq, qinv.
+            let ints = pkcs1_integers(pkcs8.as_ref()).ok_or_else(failed)?;
+            let m = |b: &[u8]| ssh_key::Mpint::from_positive_bytes(b).map_err(|_| failed());
+            KeypairData::Rsa(RsaKeypair {
+                public: ssh_key::public::RsaPublicKey { e: m(ints[2])?, n: m(ints[1])? },
+                private: RsaPrivateKey { d: m(ints[3])?, iqmp: m(ints[8])?, p: m(ints[4])?, q: m(ints[5])? },
+            })
+        }
+    };
+    let key = ssh_key::PrivateKey::new(data, comment.trim()).map_err(|_| failed())?;
+    let private = key.to_openssh(ssh_key::LineEnding::LF).map_err(|_| failed())?;
+    let public = key.public_key().to_openssh().map_err(|_| failed())?;
+    let back = AgentKey::parse(&private, None)?;
+    if back.public_blob() != key.public_key().to_bytes().map_err(|_| failed())?.as_slice() || back.sign(b"check", RSA_SHA2_512).is_err() {
+        return Err(failed());
+    }
+    Ok((Zeroizing::new(private.to_string()), public))
+}
+
+/// One DER element: its tag, its contents and what follows it.
+fn der_next(b: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let (&tag, rest) = b.split_first()?;
+    let (&first, mut rest) = rest.split_first()?;
+    let len = if first < 0x80 {
+        first as usize
+    } else {
+        let n = (first & 0x7f) as usize;
+        if n == 0 || n > 4 || rest.len() < n {
+            return None;
+        }
+        let len = rest[..n].iter().fold(0usize, |acc, &x| (acc << 8) | x as usize);
+        rest = &rest[n..];
+        len
+    };
+    (rest.len() >= len).then(|| (tag, &rest[..len], &rest[len..]))
+}
+
+/// The integers of the PKCS#1 key inside a PKCS#8 one.
+fn pkcs1_integers(pkcs8: &[u8]) -> Option<Vec<&[u8]>> {
+    let (0x30, outer, _) = der_next(pkcs8)? else { return None };
+    let (0x02, _, rest) = der_next(outer)? else { return None };
+    let (0x30, _, rest) = der_next(rest)? else { return None };
+    let (0x04, pkcs1, _) = der_next(rest)? else { return None };
+    let (0x30, mut seq, _) = der_next(pkcs1)? else { return None };
+    let mut ints = Vec::new();
+    while !seq.is_empty() {
+        let (0x02, int, rest) = der_next(seq)? else { return None };
+        ints.push(int);
+        seq = rest;
+    }
+    (ints.len() == 9).then_some(ints)
+}
+
 const ENCRYPTED_PEM: &str = "Keylo can't open this older encrypted key format. Convert it once with `ssh-keygen -p -f <file>` (it rewrites the key in OpenSSH's format, with the same passphrase), then save the new file's contents in Keylo.";
 
 /// The label of the first PEM block ("OPENSSH PRIVATE KEY"), if `text` starts with one.
@@ -466,6 +549,28 @@ mod tests {
         let rebuilt = rsa_pkcs1_der(&parts[1], &parts[2], &parts[3], &parts[4], &parts[5], &parts[8]);
         assert_eq!(&rebuilt[..], &pkcs1[..], "same DER, CRT exponents included");
         assert!(RsaKeyPair::from_der(&rebuilt).is_ok());
+    }
+
+    #[test]
+    fn makes_new_keys_ssh_can_read() {
+        for kind in [NewKind::Ed25519, NewKind::Rsa4096] {
+            let (private, public) = generate(kind, "keylo-test").unwrap();
+            assert!(private.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----"));
+            let key = AgentKey::parse(&private, None).unwrap();
+            assert_eq!(key.public_openssh("keylo-test"), public);
+            let parsed = ssh_key::PublicKey::from_openssh(&public).unwrap();
+            assert_eq!(parsed.comment(), "keylo-test");
+            if kind == NewKind::Rsa4096 {
+                assert!(public.starts_with("ssh-rsa "));
+                // 4096 bits: the modulus is 512 bytes.
+                let n = Reader::new(key.public_blob()).nth_string(2).unwrap();
+                assert_eq!(n.iter().skip_while(|b| **b == 0).count(), 512);
+            } else {
+                assert!(public.starts_with("ssh-ed25519 "));
+            }
+        }
+        // Two keys are never the same.
+        assert_ne!(generate(NewKind::Ed25519, "a").unwrap().1, generate(NewKind::Ed25519, "a").unwrap().1);
     }
 
     #[test]

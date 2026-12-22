@@ -10,7 +10,7 @@ use keylo_core::secrets::SecretInfo;
 use keylo_core::store::SecretStore;
 use keylo_core::{eq_ic, Error};
 use serde::{Deserialize, Serialize};
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
 
 use crate::commands::{ensure, err, require_unlocked, Res};
 use crate::AppState;
@@ -92,6 +92,9 @@ pub struct ProviderDto {
     settings: Vec<SettingDto>,
     environments: Vec<VaultEnvironment>,
     default_environment: Option<String>,
+    /// Why it can't be searched yet (its program isn't installed, or a setting it needs is blank),
+    /// from cheap checks that never ask the vault anything.
+    unavailable: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -123,6 +126,7 @@ fn provider_dtos(config: &KeyloConfig) -> Vec<ProviderDto> {
                     .collect(),
                 environments: environments::read(&s),
                 default_environment: environments::default(&s),
+                unavailable: p.unavailable(&s),
             }
         })
         .collect()
@@ -440,6 +444,74 @@ pub async fn create_links(window: WebviewWindow, state: State<'_, AppState>, inp
         Ok(LinkOutcome { created, failed })
     })
     .await
+}
+
+// ---------------------------------------------------------------------------- importing
+
+/// Set by [`stop_vault_import`]: the import running stops before its next item.
+static STOP_IMPORT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultImportInput {
+    provider_id: String,
+    scope: LinkScope,
+    items: Vec<LinkedItemSummary>,
+    /// A folder for all of them (each item's vault folder goes inside it); None: one named after
+    /// the vault ("1Password"), with each item's vault folder inside.
+    category: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ImportProgress {
+    done: usize,
+    total: usize,
+    /// The item being read now.
+    current: Option<String>,
+}
+
+/// Copies the items' values into Keylo as ordinary secrets (a copy, unlike a link), after one
+/// approval for the whole batch. Sends "keylo://vault-import-progress" before each item.
+#[tauri::command]
+pub async fn import_from_vault(window: WebviewWindow, state: State<'_, AppState>, input: VaultImportInput) -> Res<keylo_core::pm_import::PasswordImport> {
+    require_unlocked(&state)?;
+    let p = provider(&input.provider_id)?;
+    let config = config()?;
+    let settings = scoped_settings(&config, p.as_ref(), &input.scope);
+    if let Some(env) = per_environment(&input.scope) {
+        if environments::find(&settings, env).is_some_and(|e| e.always_ask) {
+            return Err(format!("The {env} environment asks every time it's used, so its secrets can't be imported in bulk. Link them instead."));
+        }
+    }
+    if input.items.is_empty() {
+        return Err("Choose what to import.".into());
+    }
+    let n = input.items.len();
+    let what = if n == 1 { format!("\"{}\"", input.items[0].title) } else { format!("{n} items") };
+    crate::commands::confirm(&window, &format!("Keylo: copy {what} from {} into Keylo", p.display_name())).await?;
+    let category = input.category.filter(|c| !c.trim().is_empty()).unwrap_or_else(|| p.display_name().to_string());
+    STOP_IMPORT.store(false, std::sync::atomic::Ordering::SeqCst);
+    let app = window.app_handle().clone();
+    blocking(move || {
+        use tauri::Emitter;
+        let items: Vec<_> = input.items.iter().map(|i| (target_for(p.as_ref(), i, &input.scope), i.clone())).collect();
+        let titles: Vec<String> = items.iter().map(|(_, i)| i.title.clone()).collect();
+        let mut progress = |done: usize| {
+            let _ = app.emit("keylo://vault-import-progress", ImportProgress { done, total: n, current: titles.get(done).cloned() });
+            !STOP_IMPORT.load(std::sync::atomic::Ordering::SeqCst)
+        };
+        let result = links::import::import(p.as_ref(), &settings, &items, Some(&category), &SecretStore::default(), &mut progress).map_err(err);
+        let _ = app.emit("keylo://data-changed", ());
+        result
+    })
+    .await
+}
+
+/// Stops the vault import running, before its next item (what's read so far is kept).
+#[tauri::command]
+pub fn stop_vault_import() {
+    STOP_IMPORT.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
 // ---------------------------------------------------------------------------- pushing
