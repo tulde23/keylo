@@ -25,7 +25,10 @@ permissions:
 
 concurrency:
   group: codeql-${{ github.ref }}
-  cancel-in-progress: true
+  # Only a pull request's older runs are cancelled. On main, a cancelled Rust scan (it takes a while)
+  # uploads a failed analysis, and GitHub shows "Code scanning configuration error" until the next
+  # one finishes, so pushes to main queue instead.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyze:
