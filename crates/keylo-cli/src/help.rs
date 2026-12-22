@@ -146,7 +146,7 @@ const SECTIONS: &[Section] = &[
         title: "SSH AGENT",
         entries: &[
             e("ssh-agent", "[status]", "Where Keylo's SSH agent listens, and whether it's answering. Turn it on in the app: Settings > SSH agent"),
-            e("ssh-agent relay", "", "Pass one connection between stdin/stdout and the agent. WSL uses it, through socat, to reach the agent on Windows"),
+            e("ssh-agent relay", "[--known-hosts PATH]", "Pass one connection between stdin/stdout and the agent. WSL uses it, through socat, to reach the agent on Windows (--known-hosts: the distribution's known_hosts, so the agent can check which server it signs in to)"),
         ],
     },
     Section {

@@ -30,3 +30,27 @@ reason = "basic-toml is unmaintained; used by UniFFI's build tooling for the pho
 [[IgnoredVulns]]
 id = "RUSTSEC-2023-0071"
 reason = "rsa (Marvin timing) is in Cargo.lock only as an optional dependency of ssh-key; Keylo leaves ssh-key's rsa feature off, so the crate isn't built (cargo tree -i rsa prints nothing). The SSH agent's RSA signing uses aws-lc-rs. Drop this if rsa ever enters the build graph"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0387"
+reason = "crypto-bigint 0.5 is in Cargo.lock only through ssh-key's optional p256/p384/p521 dependencies (elliptic-curve 0.13); Keylo leaves those features off, so it isn't built (cargo tree -i crypto-bigint@0.5.5 --target all prints nothing). The SSH agent's ECDSA uses aws-lc-rs. Drop this if crypto-bigint 0.5 ever enters the build graph"
+
+[[IgnoredVulns]]
+id = "GHSA-f3vc-4w2g-4762"
+reason = "domutils 3.2.2 (deep nesting overflows the stack during text extraction) is only reached through react-native-svg's css-select, and the phone app parses one SVG with it: Keylo's own built-in logo. No outside document reaches it. The fix needs css-select 7 (domutils 4), which react-native-svg doesn't support yet; it goes in the next dependency update."
+
+[[IgnoredVulns]]
+id = "GHSA-pvqx-4ghw-x6gp"
+reason = "domutils 3.2.2 (comparing deeply nested nodes takes quadratic time) is only reached through react-native-svg's css-select, and the phone app parses one SVG with it: Keylo's own built-in logo. No outside document reaches it. The fix needs css-select 7 (domutils 4), which react-native-svg doesn't support yet; it goes in the next dependency update."
+
+[[IgnoredVulns]]
+id = "GHSA-qx47-vpjg-465w"
+reason = "domutils 3.2.2 (find() on deeply nested documents takes quadratic time) is only reached through react-native-svg's css-select, and the phone app parses one SVG with it: Keylo's own built-in logo. No outside document reaches it. The fix needs css-select 7 (domutils 4), which react-native-svg doesn't support yet; it goes in the next dependency update."
+
+[[IgnoredVulns]]
+id = "GHSA-42h4-gpjh-8xhf"
+reason = "domutils 3.2.2 (removeSubsets() on many deeply nested or wide nodes uses excessive CPU) is only reached through react-native-svg's css-select, and the phone app parses one SVG with it: Keylo's own built-in logo. No outside document reaches it. The fix needs css-select 7 (domutils 4), which react-native-svg doesn't support yet; it goes in the next dependency update."
+
+[[IgnoredVulns]]
+id = "GHSA-5pwf-qwq7-cwxj"
+reason = "domutils 3.2.2 (findOne(), existsOne() and getElementById() overflow the stack on deep nesting) is only reached through react-native-svg's css-select, and the phone app parses one SVG with it: Keylo's own built-in logo. No outside document reaches it. The fix needs css-select 7 (domutils 4), which react-native-svg doesn't support yet; it goes in the next dependency update."

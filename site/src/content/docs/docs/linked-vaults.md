@@ -1,6 +1,6 @@
 ---
 title: Linked vaults
-description: Use secrets that live in 1Password, Bitwarden, AWS, Azure, Google Cloud, HashiCorp Vault or Doppler, read live, never copied into Keylo.
+description: Use secrets that live in 1Password, Bitwarden, AWS, Azure, Google Cloud, HashiCorp Vault or Doppler. Link them, read live, or import a copy into Keylo.
 ---
 
 A **linked secret** points at an item in another vault. Keylo works with:
@@ -56,8 +56,10 @@ computer, link it there too.
 
 ## Link an item
 
-- **App:** **Import → From a vault…** in the top bar. Choose the vault, search, then pick one item or
-  several.
+- **App:** **Import → From a vault…** in the top bar. Choose the vault and search. Results are
+  grouped by the vault's folders: pick items one at a time, a whole folder, or all of them, then
+  click **Link**. A vault whose tool isn't installed, or that's missing a setting, shows as
+  **not set up** and can't be picked.
 - **Terminal:**
 
   ```bash
@@ -67,6 +69,25 @@ computer, link it there too.
 
   Add `--provider ID` for a vault other than 1Password: `bitwarden`, `aws`, `azure`, `gcp`, `vault`
   (HashiCorp Vault) or `doppler`.
+
+## Import instead of linking
+
+To copy items into Keylo instead, pick them the same way and click **Import**. Keylo reads each item
+once and saves it as an ordinary secret, so it no longer needs the other vault. Changes made there
+later don't follow, which is what linking is for.
+
+- An item with a password becomes a login, with its username, website, notes and one-time code key.
+  An item with one other secret value becomes an API key. Anything else becomes a secure note with
+  each field written out.
+- Imports go through the same steps as importing a file: items you already have are left as they
+  are, and each new secret is tagged with where it came from (`1password`, `bitwarden`…).
+- By default they go into a folder named after the vault, with each of the vault's folders inside.
+  Choose another folder to put them there instead.
+- One approval covers the whole import. Large imports show their progress, and **Stop** keeps what's
+  been imported so far.
+- 1Password gives only an item's current one-time code, not its key, so those codes need setting up
+  again. The summary at the end lists anything that was left out.
+- An environment marked **Always ask** can only be linked, not imported.
 
 Before you link, set the vault up in **Settings → Vault providers** (or `keylo provider set`). Click
 **Check setup** to see whether its tool is installed and signed in. If it isn't, Keylo tells you the

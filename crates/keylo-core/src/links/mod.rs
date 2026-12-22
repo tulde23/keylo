@@ -11,6 +11,7 @@ pub mod bitwarden;
 pub mod doppler;
 pub mod gcp;
 pub mod hashicorp;
+pub mod import;
 pub mod onepassword;
 pub mod process;
 
@@ -328,7 +329,7 @@ pub fn is_code_field(id: &str) -> bool {
     matches!(base, "totp" | "otp" | "one_time_password" | "one_time_code" | "onetimepassword" | "2fa" | "2fa_code" | "mfa" | "mfa_code" | "authenticator")
 }
 
-fn label_is_code(label: &str) -> bool {
+pub(crate) fn label_is_code(label: &str) -> bool {
     let l = label.to_lowercase();
     l.contains("one-time") || l.contains("one time") || l.contains("totp") || l.contains("2fa") || l.contains("authenticator") || l.split(|c: char| !c.is_alphanumeric()).any(|w| w == "otp")
 }
@@ -665,6 +666,16 @@ pub trait VaultProvider: Send + Sync {
     /// Suggested values for a setting (any text is still accepted), or None for free text.
     fn setting_options(&self, _key: &str) -> Option<Vec<String>> {
         None
+    }
+
+    /// The command-line program Keylo reads this vault through ("op", "aws"…).
+    fn program(&self) -> &'static str;
+    /// What to say when [`program`](Self::program) isn't installed, with how to install it.
+    fn not_installed(&self) -> String;
+    /// Why it can't be searched yet, from cheap checks only: nothing is asked of the vault, so this
+    /// never makes it prompt. Its program isn't installed, or a setting it needs is blank.
+    fn unavailable(&self, _settings: &Settings) -> Option<String> {
+        process::which(self.program()).is_none().then(|| self.not_installed())
     }
 
     /// Items whose title (or vault/category) contains every word of `query`; all when it's empty.

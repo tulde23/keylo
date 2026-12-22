@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { PAGE_PURPOSE } from "./TopBar";
-import { Activity, AlertOctagon, Copy, Gauge, KeyRound, RefreshCw, ShieldCheck, Stethoscope, Wrench, ListChecks } from "lucide-react";
+import { Activity, AlertOctagon, Copy, Gauge, KeyRound, RefreshCw, ShieldCheck, Stethoscope, Wrench, ListChecks, LockKeyhole } from "lucide-react";
 import InfoTip from "./InfoTip";
 import { api, bandClass, type DoctorReport, type HealthReport, type PostureReport, type Secret, type Status } from "../api";
 import type { Run } from "../App";
@@ -159,7 +159,7 @@ function Generator({ kind }: { kind: "password" | "passphrase" }) {
   };
   return (
     <section className="card generator">
-      <h2>{isPassword ? "Password" : "Passphrase"}</h2>
+      <h2><LockKeyhole size={18} aria-hidden /> {isPassword ? "Password" : "Passphrase"}</h2>
       <p className="muted small-text">{isPassword ? "Random characters: best where you'll paste it." : "Random words: easier to type and remember, just as hard to guess when it's long."}</p>
       <div className="generator-value mono" aria-live="polite">{value}</div>
       <div className="generator-controls">

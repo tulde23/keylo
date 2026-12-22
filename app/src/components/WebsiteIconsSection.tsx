@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, Check, Globe, Pause, Play, RotateCcw, ShieldCheck, Square } from "lucide-react";
+import { AlertTriangle, Check, Globe, Pause, Play, RotateCcw, ShieldCheck, Square, Images } from "lucide-react";
 import { api, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
 import { isImageIcon } from "../iconImages";
@@ -103,7 +103,7 @@ export default function WebsiteIconsSection({ secrets, types, run, onDataChanged
   return (
     <section className={bare ? "wi" : "card wi"} aria-labelledby={bare ? undefined : "wi-title"}>
       {!bare && <>
-        <h2 id="wi-title">Website icons</h2>
+        <h2 id="wi-title"><Images size={18} aria-hidden /> Website icons</h2>
         <p className="muted">
           Fetch each site's own icon for secrets that don't have one, so your list is easier to scan.
           Keylo only does this when you ask, and you look over the icons before any is kept.
@@ -200,7 +200,7 @@ export default function WebsiteIconsSection({ secrets, types, run, onDataChanged
       )}
 
       {confirm && (
-        <Modal title="Get website icons" onClose={() => setConfirm(false)}
+        <Modal icon={Images} title="Get website icons" onClose={() => setConfirm(false)}
           footer={<>
             <button className="button" onClick={() => setConfirm(false)}>Cancel</button>
             <button className="button primary" disabled={chosen.length === 0} onClick={start}>

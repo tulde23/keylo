@@ -5,6 +5,7 @@ import { api, type AccessKey, type ActivityAlert, type AuditProcess, type AuditR
 import type { Run } from "../App";
 import UsesChart from "./UsesChart";
 import { useToast } from "./ui";
+import Select from "./Select";
 
 /** Cutting an agent off from the log: revoke its key, or take one secret out of it. */
 interface Actions {
@@ -268,14 +269,10 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
             </label>
             <Segmented label="What" value={what} onChange={setWhat} options={[["all", "All"], ["uses", "Uses"], ["changes", "Changes"]]} />
             <Segmented label="Who" value={who} onChange={setWho} options={[["all", "Everyone"], ["you", "You"], ["agents", "Agents"], ["approved", "Approved"]]} />
-            <select className="activity-select" value={actor} onChange={(e) => setActor(e.target.value)} aria-label="App or key">
-              <option value="">Any app or key</option>
-              {actors.map((a) => <option key={a} value={a}>{a}</option>)}
-            </select>
-            <select className="activity-select" value={op} onChange={(e) => setOp(e.target.value)} aria-label="Action">
-              <option value="">Any action</option>
-              {ops.map((o) => <option key={o} value={o}>{VERBS[o] ?? o}</option>)}
-            </select>
+            <Select compact className="activity-select" value={actor} onChange={setActor} ariaLabel="App or key"
+              options={[{ value: "", label: "Any app or key" }, ...actors.map((a) => ({ value: a, label: a }))]} />
+            <Select compact className="activity-select" value={op} onChange={setOp} ariaLabel="Action"
+              options={[{ value: "", label: "Any action" }, ...ops.map((o) => ({ value: o, label: VERBS[o] ?? o }))]} />
             <Segmented label="When" value={range} onChange={setRange} options={[["1", "24 h"], ["7", "7 days"], ["30", "30 days"], ["all", "All"]]} />
             {synced && <Segmented label="Devices" value={where} onChange={setWhere} options={[["this", "This device"], ["all", "All devices"]]} />}
             {synced && where === "all" && remote.length === 0 && (
@@ -284,12 +281,8 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
             <div className="activity-toolbar-end">
               <label className="activity-group">
                 <span className="muted small-text">Group by</span>
-                <select className="activity-select" value={group} onChange={(e) => setGroup(e.target.value as Group)}>
-                  <option value="day">Day</option>
-                  <option value="secret">Secret</option>
-                  <option value="who">Who</option>
-                  <option value="program">Program</option>
-                </select>
+                <Select compact className="activity-select" value={group} onChange={(v) => setGroup(v as Group)} ariaLabel="Group by"
+                  options={[{ value: "day", label: "Day" }, { value: "secret", label: "Secret" }, { value: "who", label: "Who" }, { value: "program", label: "Program" }]} />
               </label>
             </div>
           </div>

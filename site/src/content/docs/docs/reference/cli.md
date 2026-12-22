@@ -578,7 +578,11 @@ Where Keylo's SSH agent listens, and whether it's answering. Turn it on in the a
 
 ### `keylo ssh-agent relay`
 
-Pass one connection between stdin/stdout and the agent. WSL uses it, through socat, to reach the agent on Windows.
+```
+keylo ssh-agent relay [--known-hosts PATH]
+```
+
+Pass one connection between stdin/stdout and the agent. WSL uses it, through socat, to reach the agent on Windows (`--known-hosts`: the distribution's known_hosts, so the agent can check which server it signs in to).
 
 ## Headless and SSH
 

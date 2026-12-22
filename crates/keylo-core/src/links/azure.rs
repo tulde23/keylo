@@ -138,6 +138,21 @@ impl Azure {
 }
 
 impl VaultProvider for Azure {
+    fn program(&self) -> &'static str {
+        "az"
+    }
+
+    fn not_installed(&self) -> String {
+        not_installed()
+    }
+
+    fn unavailable(&self, settings: &Settings) -> Option<String> {
+        if super::process::which("az").is_none() {
+            return Some(not_installed());
+        }
+        scope_from(settings).err().map(|e| e.to_string())
+    }
+
     fn id(&self) -> &'static str {
         "azure"
     }

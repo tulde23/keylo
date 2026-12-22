@@ -170,7 +170,7 @@ secrets in it.
 A secret's value can be a file, such as a certificate (`.p12`, `.pfx`), a Java keystore or a key
 file, up to 4 MB.
 
-- **App:** **From file…** when adding a secret, or drop the file on the window.
+- **App:** **From file…** when adding a secret.
 - **Terminal:** `keylo set cert --file ./server.p12`.
 
 A binary file can only be used as a file: `keylo run --file VAR=NAME` writes it to a private

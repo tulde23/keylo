@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronRight, Copy, FolderOpen, Info, RefreshCw, Search, Stethoscope, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Copy, FolderOpen, Info, RefreshCw, Search, Stethoscope, Trash2, XCircle, ScrollText } from "lucide-react";
 import { api, timeAgo, type DiagEntry, type DiagLevel } from "../api";
 import type { Run } from "../App";
 import { Modal, useToast } from "./ui";
+import Loading from "./Loading";
+import Select from "./Select";
 
 const LEVELS: { id: DiagLevel; label: string }[] = [
   { id: "error", label: "Errors" },
@@ -121,7 +123,7 @@ export default function DiagnosticsSection({ run }: { run: Run }) {
       <section className="card">
         <div className="card-header">
           <div>
-            <h2>Log</h2>
+            <h2><ScrollText size={18} aria-hidden /> Log</h2>
             <p className="muted small-text">Newest first. Click an entry to see all of it. Also in a terminal: <code>keylo log</code>.</p>
           </div>
           <span className="diag-actions">
@@ -144,9 +146,8 @@ export default function DiagnosticsSection({ run }: { run: Run }) {
           </label>
           <label className="diag-count">
             <span className="muted small-text">Latest</span>
-            <select value={count} onChange={(e) => setCount(Number(e.target.value))} aria-label="Number of entries">
-              {COUNTS.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
+            <Select compact value={String(count)} onChange={(v) => setCount(Number(v))} ariaLabel="Number of entries"
+              options={COUNTS.map((c) => ({ value: String(c), label: String(c) }))} />
           </label>
         </div>
         {sources.length > 1 && (
@@ -158,7 +159,7 @@ export default function DiagnosticsSection({ run }: { run: Run }) {
           </div>
         )}
 
-        {entries && shown.length === 0 ? (
+        {entries === null ? <Loading inline /> : shown.length === 0 ? (
           <div className="diag-empty">
             <CheckCircle2 size={26} aria-hidden />
             <strong>
@@ -197,7 +198,7 @@ export default function DiagnosticsSection({ run }: { run: Run }) {
       </section>
 
       {confirmClear && (
-        <Modal title="Clear the diagnostic log?" onClose={() => setConfirmClear(false)}
+        <Modal icon={Trash2} danger title="Clear the diagnostic log?" onClose={() => setConfirmClear(false)}
           footer={<>
             <button className="button" onClick={() => setConfirmClear(false)}>Cancel</button>
             <button className="button danger-fill" onClick={clear} autoFocus>Clear</button>

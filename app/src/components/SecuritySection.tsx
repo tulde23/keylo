@@ -5,6 +5,7 @@ import { api, bandClass, message, type PolicyStatus, type PostureCheck, type Pos
 import type { Run } from "../App";
 import { openPolicyReview } from "./PolicyReview";
 import { PLAIN_CHECK, scoreWords } from "../posture";
+import Loading from "./Loading";
 
 /** The "Settings protection" row: whether Keylo's signed policy is on, how strong, and any outside change. */
 function protectionCheck(p: PolicyStatus): PostureCheck {
@@ -110,7 +111,7 @@ export default function SecuritySection({ run, onSettings }: { run: Run; onSetti
           </ul>
         </>
       ) : (
-        <p className="muted">Loading…</p>
+        <Loading inline />
       )}
     </main>
   );
@@ -168,7 +169,7 @@ function HelpReader({ topic, onTopic, onBack }: { topic: string; onTopic: (t: st
       </nav>
 
       <div className="help-content posture-help" role="tabpanel">
-        {error ? <p className="notice">{error}</p> : text === null ? <p className="muted">Loading…</p> : <Markdown text={text} />}
+        {error ? <p className="notice">{error}</p> : text === null ? <Loading inline /> : <Markdown text={text} />}
       </div>
     </main>
   );

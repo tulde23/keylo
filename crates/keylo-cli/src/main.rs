@@ -13,6 +13,7 @@ mod mfa_cmd;
 mod policy_cmd;
 mod proxy;
 mod runner;
+mod shell_agent;
 mod ssh_agent_cmd;
 mod sync_cmd;
 mod tag_cmd;
@@ -2483,6 +2484,27 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             Err(why) => usage!("{why}"),
         }
     }
+    // The sandbox's own SSH agent, for the SSH keys its key covers (none: no agent). Windows: a pipe
+    // the sandbox's AppContainer may open. Elsewhere: a socket in a folder of its own, made before
+    // the sandbox so bubblewrap can bind it in.
+    #[cfg(windows)]
+    let place = shell_agent::Place::Pipe {
+        container: if win_box.is_some() { keylo_platform::appcontainer::sid_for(&format!("Keylo.Sandbox.{}", lock.id)).ok().map(|s| s.to_string_sid()) } else { None },
+    };
+    #[cfg(not(windows))]
+    let place = shell_agent::Place::Socket(std::env::temp_dir().join(format!("keylo-shell-agent-{}", std::process::id())));
+    let visibility = c.visibility();
+    let shell_ssh = match shell_agent::start(&coverage, &|v| visibility.reachable(v), place) {
+        Ok(a) => a,
+        Err(e) => {
+            info(&color::yellow(&format!("⚠ {e} SSH keys won't work in the sandbox.")));
+            None
+        }
+    };
+    if shell_ssh.is_some() {
+        let keys = shell_agent::keys_for(&coverage, &|v| visibility.reachable(v));
+        info(&format!("SSH: the sandbox has an SSH agent of its own, with {}. Each key signs in only to its hosts, and every signature is logged.", keys.join(", ")));
+    }
     if win_ac {
         // Handled above (Windows).
     } else if let Some(abi) = landlock_abi.filter(|_| isolate_fs || landlock_port.is_some()) {
@@ -2512,7 +2534,7 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             Err(why) => info(&color::yellow(&format!("⚠ Not enforced on this machine: Landlock isolation ({why})."))),
         }
     } else if isolate_fs || kernel_net.is_some() || mac_net_port.is_some() || guard.is_some() {
-        match apply_isolation(&command, &shares, isolate_fs, kernel_net.as_ref(), mac_net_port, &lock, guard.as_ref()) {
+        match apply_isolation(&command, &shares, isolate_fs, kernel_net.as_ref(), mac_net_port, &lock, guard.as_ref(), shell_ssh.as_ref().map(|a| a.address.as_str())) {
             Ok(wrapped) => {
                 command = wrapped;
                 if isolate_fs {
@@ -2543,6 +2565,8 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     // Run the child sealed (KEYLO_NO_AMBIENT + sandbox key) with its key, then revoke the ephemeral key
     // no matter how the child exited.
     let mut env: Vec<(&str, &str)> = vec![("KEYLO_ACCESS_KEY", token.as_str()), (keylo_core::gate::SEALED_ENV, "1")];
+    // ssh in the sandbox uses its own agent; without one, none (never yours).
+    env.push(("SSH_AUTH_SOCK", shell_ssh.as_ref().map(|a| a.address.as_str()).unwrap_or("")));
     if wrote_cfg {
         env.push(("KEYLO_MCP_CONFIG", cfg_str.as_str()));
     }
@@ -2641,6 +2665,7 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         }
     }
     drop(_proxy); // stop the proxy (removes its UNIX socket) before clearing the shim dir
+    drop(shell_ssh); // stop the sandbox's SSH agent (and remove its socket)
     if let Some(d) = &net_shim_dir {
         let _ = std::fs::remove_dir_all(d);
     }
@@ -2906,7 +2931,8 @@ fn sandbox_egress_union(c: &mut Context, coverage: &AccessKey, allow_host: &[Str
         c.visibility().reachable(c.store.list().unwrap_or_default().into_iter().filter(|s| coverage.covers(s)).collect());
     let mut rules: Vec<String> = Vec::new();
     let mut unlisted: Vec<String> = Vec::new();
-    for s in &covered {
+    // An SSH key's rules are the servers it signs in to, not websites: they open nothing here.
+    for s in covered.iter().filter(|s| s.type_id.as_deref() != Some(keylo_core::ssh_agent::TYPE_ID)) {
         let mut eff = s.egress.clone();
         if let Some(cat) = &s.category {
             for r in cats.effective_egress(cat) {
@@ -2938,6 +2964,7 @@ fn sandbox_egress_union(c: &mut Context, coverage: &AccessKey, allow_host: &[Str
 /// in-netns bridge address). Returns the wrapped argv, or explains why it can't — never a silent
 /// no-op. `shares` un-hide a path.
 #[cfg(target_os = "linux")]
+#[allow(clippy::too_many_arguments)] // each a part of the sandbox
 fn apply_isolation(
     command: &[String],
     shares: &[String],
@@ -2946,6 +2973,7 @@ fn apply_isolation(
     _proxy_port: Option<u16>,
     lock: &keylo_core::sandbox_lock::Registration,
     guard: Option<&keylo_core::sandbox::WriteGuard>,
+    agent_socket: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let bwrap = keylo_core::links::process::which("bwrap").ok_or_else(|| {
         "Isolation needs 'bwrap' (bubblewrap) on PATH — install it (e.g. 'apt install bubblewrap'), or drop --isolate-fs/--isolate-net.".to_string()
@@ -2953,14 +2981,16 @@ fn apply_isolation(
     let home = std::env::var("HOME").map_err(|_| "Can't isolate: HOME isn't set.".to_string())?;
     // For the kernel-net path the child is network-less; the only way out is a loopback forwarder
     // (`keylo __net-bridge`) to the proxy's bound-in UNIX socket. Wrap the agent in that shim.
-    let (inner, bind_socket): (Vec<String>, Option<&str>) = match net {
+    let (inner, mut bind_sockets): (Vec<String>, Vec<&str>) = match net {
         Some((sock, bridge)) => {
             let mut v = vec![self_path(), "__net-bridge".to_string(), bridge.clone(), sock.clone(), "--".to_string()];
             v.extend(command.iter().cloned());
-            (v, Some(sock.as_str()))
+            (v, vec![sock.as_str()])
         }
-        None => (command.to_vec(), None),
+        None => (command.to_vec(), Vec::new()),
     };
+    // The sandbox's SSH agent (shell_agent): its socket is bound in where it is.
+    bind_sockets.extend(agent_socket);
     let mut guard = guard.cloned().unwrap_or_else(|| keylo_core::sandbox::WriteGuard { data_dir: Some(keylo_core::paths::data_dir().to_string_lossy().into_owned()), ..Default::default() });
     // The sandbox key lock: its records read-only, and this sandbox's own probe masked.
     guard.protect.push(lock.dir().to_string_lossy().into_owned());
@@ -2971,7 +3001,7 @@ fn apply_isolation(
         shares,
         isolate_fs,    // hide_secrets
         net.is_some(), // unshare_net
-        bind_socket,
+        &bind_sockets,
         &keylo_core::sandbox::probe_path,
         &guard,
         &[lock.probe_path().to_string_lossy().into_owned()],
@@ -3182,6 +3212,7 @@ fn claude_json_restore(path: &std::path::Path, before: &serde_json::Value, quara
 }
 
 #[cfg(target_os = "macos")]
+#[allow(clippy::too_many_arguments)] // each a part of the sandbox
 fn apply_isolation(
     command: &[String],
     shares: &[String],
@@ -3190,8 +3221,11 @@ fn apply_isolation(
     proxy_port: Option<u16>,
     lock: &keylo_core::sandbox_lock::Registration,
     guard: Option<&keylo_core::sandbox::WriteGuard>,
+    agent_socket: Option<&str>,
 ) -> Result<Vec<String>, String> {
     use keylo_core::sandbox as sb;
+    // The sandbox's SSH agent socket is in a temp folder, which the profile lets it connect to.
+    let _ = agent_socket;
     // macOS: one sandbox-exec profile carries everything. File isolation denies reading the
     // credential dirs; write protection denies writing the protected paths (and, by pattern, every
     // repository's hooks and agent settings); kernel-net (`proxy_port`) denies every outbound
@@ -3234,6 +3268,7 @@ fn apply_isolation(
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[allow(clippy::too_many_arguments)] // each a part of the sandbox
 fn apply_isolation(
     _command: &[String],
     _shares: &[String],
@@ -3242,6 +3277,7 @@ fn apply_isolation(
     _proxy_port: Option<u16>,
     _lock: &keylo_core::sandbox_lock::Registration,
     _guard: Option<&keylo_core::sandbox::WriteGuard>,
+    _agent_socket: Option<&str>,
 ) -> Result<Vec<String>, String> {
     // Windows has no clean user-space per-process file-hiding: AppContainer is deny-by-default (it
     // breaks general agents and can't reach a loopback proxy without an admin loopback exemption), and

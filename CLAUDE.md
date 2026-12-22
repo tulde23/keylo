@@ -1,5 +1,20 @@
 # Keylo: rules for Claude
 
+## Run the checks before every pull request
+
+Before opening a PR, and before each push to one, run `scripts/precheck.sh` and fix what it finds
+in the same PR. It runs the security scans CI runs on every PR (gitleaks, OSV-Scanner, and cargo-deny
+and zizmor when installed), the Rust tests, the app's type check, and the docs build when `site/` or
+`help.rs` changed. Also turn on the pre-push hook once per clone or worktree:
+`git config core.hooksPath .githooks`.
+
+After pushing, read `gh pr checks <number>` and report every failing job before calling the PR
+ready. Never say a PR is ready while a check is red.
+
+When a scan flags test data, not a real secret or a built dependency: allowlist it narrowly in
+`.gitleaks.toml` (a path AND a pattern) or add an `osv-scanner.toml` entry that says why it's safe.
+Don't weaken a rule to get past a finding.
+
 ## Docs ship with the change
 
 The user docs live on keylo.dev, built from `site/` (Astro + Starlight, Markdown in

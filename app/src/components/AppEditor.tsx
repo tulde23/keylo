@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Copy, Folder, KeyRound, Link2, Loader2, Play, SlidersHorizontal, Trash2 } from "lucide-react";
+import { AlertTriangle, AppWindow, Copy, Folder, KeyRound, Link2, Loader2, Play, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, timeAgo, type AppPlan, type AuditRow, type CategorySummary, type ChangePolicy, type ConnectedApp, type KeyScope, type Secret, type SecretType } from "../api";
 import { isUnder } from "../categoryTree";
 import type { Run } from "../App";
@@ -71,7 +71,7 @@ export function AppEditor(props: {
   const blocked = plan?.blockedByCommands ?? [];
 
   return (
-    <Drawer title={e ? `Change ${e.name}` : "Add an app"} onClose={props.onClose} dirty={!e && !!program}
+    <Drawer icon={AppWindow} title={e ? `Change ${e.name}` : "Add an app"} onClose={props.onClose} dirty={!e && !!program}
       footer={<>
         <button className="button" onClick={props.onClose}>Cancel</button>
         <button className="button primary" onClick={save} disabled={!name.trim() || !program || saving}>

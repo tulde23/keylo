@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Lock, Monitor, Pencil, Plus, Search, Shapes, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Lock, Monitor, Pencil, Plus, Search, Shapes, Trash2, Package } from "lucide-react";
 import { api, type FieldInput, type FieldKind, type Secret, type SecretType, type Settings } from "../api";
 import type { Run } from "../App";
 import { ColorPicker, Drawer, IconPicker, IconTile, Modal, useToast } from "./ui";
+import Select from "./Select";
 
 const KINDS: { kind: FieldKind; label: string; help: string }[] = [
   { kind: "Text", label: "Text", help: "Shown without unlocking; searchable; agents with access can see it" },
@@ -82,7 +83,7 @@ export default function TypesSection({ types, secrets, run, onTypes }: {
       </section>
 
       <section className="card">
-        <h2>Your types</h2>
+        <h2><Shapes size={18} aria-hidden /> Your types</h2>
         <div className="type-cards">
           {own.map(card)}
           <button className="type-row add" onClick={() => setEditing("new")}>
@@ -96,7 +97,7 @@ export default function TypesSection({ types, secrets, run, onTypes }: {
       </section>
 
       <section className="card">
-        <h2>Built-in types</h2>
+        <h2><Package size={18} aria-hidden /> Built-in types</h2>
         <p className="muted small-text">Their fields are fixed. You can change the icon and color, and whether they're app only.</p>
         <div className="diag-toolbar">
           <label className="diag-search">
@@ -135,7 +136,7 @@ export default function TypesSection({ types, secrets, run, onTypes }: {
       )}
 
       {deleting && (
-        <Modal
+        <Modal icon={Trash2} danger
           title={`Delete the type '${deleting.name}'?`}
           onClose={() => setDeleting(null)}
           footer={uses(deleting) > 0 ? (
@@ -246,6 +247,7 @@ function TypeEditor({ type, inUse, run, onClose, onSaved }: {
 
   return (
     <Drawer
+      icon={Shapes}
       title={type ? `${builtIn ? "Style" : "Edit"} ${type.name}` : "New secret type"}
       onClose={onClose}
       dirty={dirty && !busy}
@@ -289,10 +291,9 @@ function TypeEditor({ type, inUse, run, onClose, onSaved }: {
                   <li key={i} className="field-edit-row">
                     <div className="field-edit-main">
                       <input value={f.label} onChange={(e) => update(i, { label: e.target.value })} aria-label="Field label" placeholder="Label" />
-                      <select value={f.kind} onChange={(e) => update(i, { kind: e.target.value as FieldKind })} aria-label="Field kind"
-                        title={KINDS.find((k) => k.kind === f.kind)?.help}>
-                        {KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
-                      </select>
+                      <Select compact value={f.kind} onChange={(v) => update(i, { kind: v as FieldKind })} ariaLabel="Field kind"
+                        title={KINDS.find((k) => k.kind === f.kind)?.help}
+                        options={KINDS.map((k) => ({ value: k.kind, label: k.label, title: k.help }))} />
                       <button type="button" className="icon-button small" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up"><ArrowUp size={15} /></button>
                       <button type="button" className="icon-button small" onClick={() => move(i, 1)} disabled={i === fields.length - 1} aria-label="Move down"><ArrowDown size={15} /></button>
                       <button type="button" className="icon-button small danger" onClick={() => setFields((l) => l.filter((_, j) => j !== i))} aria-label="Remove field"><Trash2 size={15} /></button>

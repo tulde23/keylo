@@ -99,7 +99,7 @@ export function LockDisconnect({ run, onLock, servers, disabled, primary }: {
       <button className={`button small${primary ? " primary" : " lock-disconnect"}`} onClick={() => setOpen(true)} disabled={disabled || busy}
         title="Lock Keylo, then stop every MCP server"><Lock size={14} /> Lock and disconnect agents</button>
       {open && (
-        <Modal title="Lock Keylo and disconnect agents?" onClose={() => setOpen(false)}
+        <Modal icon={Lock} danger title="Lock Keylo and disconnect agents?" onClose={() => setOpen(false)}
           footer={<>
             <button className="button" onClick={() => setOpen(false)}>Cancel</button>
             <button className="button danger-fill" onClick={go} autoFocus>Lock and disconnect</button>
@@ -202,7 +202,7 @@ export default function RunningProcesses({ run, onLock }: { run: Run; onLock: ()
       </p>
 
       {confirm?.kind === "one" && (
-        <Modal title={`Stop ${roleLabel(confirm.p)}?`} onClose={() => setConfirm(null)}
+        <Modal icon={CircleStop} danger title={`Stop ${roleLabel(confirm.p)}?`} onClose={() => setConfirm(null)}
           footer={<>
             <button className="button" onClick={() => setConfirm(null)}>Cancel</button>
             <button className="button danger-fill" onClick={() => stop([confirm.p])} autoFocus>Stop</button>
@@ -217,7 +217,7 @@ export default function RunningProcesses({ run, onLock }: { run: Run; onLock: ()
         </Modal>
       )}
       {confirm?.kind === "all" && list && (
-        <Modal title={`Stop all ${list.length} Keylo program${list.length === 1 ? "" : "s"}?`} onClose={() => setConfirm(null)}
+        <Modal icon={CircleStop} danger title={`Stop all ${list.length} Keylo program${list.length === 1 ? "" : "s"}?`} onClose={() => setConfirm(null)}
           footer={<>
             <button className="button" onClick={() => setConfirm(null)}>Cancel</button>
             <button className="button danger-fill" onClick={() => stop(list)} autoFocus>Stop all</button>

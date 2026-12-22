@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link2 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { api, message, timeAgo, type BrowserLinkRequest } from "../api";
 import { Modal, useToast } from "./ui";
@@ -41,7 +42,7 @@ export default function BrowserLinkPrompt() {
   };
 
   return (
-    <Modal
+    <Modal icon={Link2}
       title={`Link ${request.browser}?`}
       onClose={() => !busy && answer(false)}
       footer={

@@ -218,11 +218,7 @@ fn resume(token: &str, hash: &str) -> Answer {
 }
 
 fn show_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
-    let w = app.get_webview_window("main")?;
-    let _ = w.unminimize();
-    let _ = w.show();
-    let _ = w.set_focus();
-    Some(w)
+    crate::commands::bring_forward(app)
 }
 
 fn claim(token: &str, app_id: &str, client: u32) -> Answer {

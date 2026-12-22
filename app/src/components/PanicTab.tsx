@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertOctagon, Check, ExternalLink, Eye, KeyRound, Lock, Mail, MonitorSmartphone, Smartphone, Vault, type LucideIcon } from "lucide-react";
+import { AlertOctagon, Check, ExternalLink, Eye, KeyRound, Lock, Mail, MonitorSmartphone, Smartphone, Vault, type LucideIcon, Siren } from "lucide-react";
 import { api, message, type DeviceReads, type Exposure, type PanicPlan, type PanicState, type Secret, type SyncStatus } from "../api";
 import type { Run } from "../App";
 import InfoTip from "./InfoTip";
 import { useToast } from "./ui";
+import Select from "./Select";
 
 type Choice = "email" | "password" | "device" | "vault";
 
@@ -140,7 +141,7 @@ export default function PanicTab({ run, secrets, onLock, onOpenSecret }: {
       {!state?.started ? (
         <>
         <section className="card panic-start">
-          <h2>What do you think was exposed?</h2>
+          <h2><Siren size={18} aria-hidden /> What do you think was exposed?</h2>
           <div className="panic-choices" role="radiogroup">
             {CHOICES.map((c) => (
               <label key={c.id} className={`choice-tile panic-choice ${c.id}${choice === c.id ? " selected" : ""}`}>
@@ -300,11 +301,9 @@ function PlanList({ plan, kinds, onMark, onSetKind, onOpenSecret, run }: {
             <div className="panic-item">
               <div className="panic-item-head">
                 <button className="link-button" onClick={() => onOpenSecret(a.name)}>{a.name}</button>
-                <select value={a.kindSource === "chosen" ? a.kind : ""} aria-label="Kind of account"
-                  onChange={(e) => onSetKind(a.name, e.target.value)}>
-                  <option value="">{a.kindSource === "chosen" ? "Work it out" : a.kindLabel}</option>
-                  {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-                </select>
+                <Select compact value={a.kindSource === "chosen" ? a.kind : ""} ariaLabel="Kind of account"
+                  onChange={(v) => onSetKind(a.name, v)}
+                  options={[{ value: "", label: a.kindSource === "chosen" ? "Work it out" : a.kindLabel }, ...kinds.map((k) => ({ value: k.id, label: k.label }))]} />
               </div>
               <ul className="panic-why">{a.why.map((w) => <li key={w}>{w}</li>)}</ul>
             </div>

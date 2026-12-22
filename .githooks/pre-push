@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Runs the security scans pull requests run (scripts/precheck.sh --security) before each push.
+# Turn it on once per clone:  git config core.hooksPath .githooks
+# Skip it for one push (CI still runs every check): git push --no-verify
+exec "$(git rev-parse --show-toplevel)/scripts/precheck.sh" --security

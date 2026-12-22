@@ -48,7 +48,7 @@ impl Drop for Listener {
 #[cfg(unix)]
 pub use unix_imp::listen_socket;
 #[cfg(windows)]
-pub use win_imp::{listen_pipe, openssh_service, ServiceState, OPENSSH_PIPE};
+pub use win_imp::{listen_pipe, listen_pipe_for, openssh_service, ServiceState, OPENSSH_PIPE};
 
 #[cfg(unix)]
 mod unix_imp {
@@ -173,7 +173,20 @@ mod win_imp {
 
     impl Security {
         fn owner_only() -> std::io::Result<Self> {
-            let sddl = format!("D:P(A;;GA;;;{})(A;;GA;;;SY)", user_sid()?);
+            Self::with(None)
+        }
+
+        /// Owner only, plus one AppContainer (`container`: its SID, "S-1-15-2-…"), which may read
+        /// and write it. An AppContainer runs at low integrity, so the pipe gets a low label too
+        /// (writes from below are refused otherwise).
+        fn with(container: Option<&str>) -> std::io::Result<Self> {
+            let mut sddl = format!("D:P(A;;GA;;;{})(A;;GA;;;SY)", user_sid()?);
+            if let Some(sid) = container {
+                if !sid.starts_with("S-1-15-2-") || !sid.chars().all(|c| c.is_ascii_digit() || c == '-' || c == 'S') {
+                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not an AppContainer SID"));
+                }
+                sddl.push_str(&format!("(A;;GRGW;;;{sid})S:(ML;;NW;;;LW)"));
+            }
             let mut sd = PSECURITY_DESCRIPTOR::default();
             unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from(sddl), SDDL_REVISION_1, &mut sd, None)? };
             Ok(Self { sd })
@@ -216,7 +229,15 @@ mod win_imp {
     /// Listens on the pipe `name` ([`OPENSSH_PIPE`] for ssh.exe). Fails when another program has the
     /// name, such as Windows' OpenSSH agent service.
     pub fn listen_pipe(name: &str, handle: Handler) -> std::io::Result<Listener> {
-        let security = Security::owner_only()?;
+        serve_pipe(name, Security::owner_only()?, handle)
+    }
+
+    /// [`listen_pipe`], also open to one AppContainer (a `keylo shell` sandbox's), by its SID.
+    pub fn listen_pipe_for(name: &str, container_sid: &str, handle: Handler) -> std::io::Result<Listener> {
+        serve_pipe(name, Security::with(Some(container_sid))?, handle)
+    }
+
+    fn serve_pipe(name: &str, security: Security, handle: Handler) -> std::io::Result<Listener> {
         let wide = HSTRING::from(name);
         let first = create(&wide, &security, true)?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -392,5 +413,65 @@ mod tests {
         assert_eq!(rx.recv().unwrap(), std::process::id());
         listener.stop();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A `keylo shell` sandbox's pipe: Windows' ssh-add, run inside the sandbox's AppContainer,
+    /// reaches it; the same program in another AppContainer can't. Ignored by default (it makes two
+    /// AppContainer profiles, and removes them): `cargo test -p keylo-platform -- --ignored container`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn only_the_sandboxs_container_opens_its_pipe() {
+        use crate::appcontainer as ac;
+        let ours = format!("Keylo.Test.AgentPipe.{}", std::process::id());
+        let other = format!("Keylo.Test.AgentPipe.Other.{}", std::process::id());
+        let a = ac::create_profile(&ours, "Keylo test").unwrap();
+        let b = ac::create_profile(&other, "Keylo test").unwrap();
+        let name = format!(r"\\.\pipe\keylo-test-container-{}", std::process::id());
+        // An agent with no keys: every request gets "0 identities".
+        let handler: Handler = Arc::new(|mut s: Box<dyn Stream>, _pid| {
+            let mut len = [0u8; 4];
+            while s.read_exact(&mut len).is_ok() {
+                let mut req = vec![0u8; u32::from_be_bytes(len) as usize];
+                if s.read_exact(&mut req).is_err() {
+                    return;
+                }
+                let _ = s.write_all(&[0, 0, 0, 5, 12, 0, 0, 0, 0]);
+            }
+        });
+        let listener = listen_pipe_for(&name, &a.sid.to_string_sid(), handler).unwrap();
+        let dir = std::env::temp_dir().join(format!("keylo-container-pipe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let run = |sid: &ac::Sid, tag: &str| -> (u32, String) {
+            let out_path = dir.join(format!("{tag}.txt"));
+            let out = std::fs::File::create(&out_path).unwrap();
+            use std::os::windows::io::AsRawHandle;
+            let program = std::path::Path::new(r"C:\Windows\System32\OpenSSH\ssh-add.exe");
+            let mut env: Vec<(String, String)> = std::env::vars().filter(|(k, _)| !k.eq_ignore_ascii_case("SSH_AUTH_SOCK")).collect();
+            env.push(("SSH_AUTH_SOCK".to_string(), name.clone()));
+            let child = ac::spawn(
+                sid,
+                &ac::Launch {
+                    program,
+                    command_line: format!("{} -l", ac::quote_arg(&program.display().to_string())),
+                    cwd: std::path::Path::new(r"C:\Windows\System32"),
+                    env: &env,
+                    capabilities: &[],
+                    stdio: ac::StdHandles { stdin: out.as_raw_handle(), stdout: out.as_raw_handle(), stderr: out.as_raw_handle() },
+                },
+            )
+            .unwrap();
+            let code = child.wait_timeout(20_000).expect("ssh-add didn't finish");
+            drop(out);
+            (code, std::fs::read_to_string(&out_path).unwrap_or_default())
+        };
+        let (code_a, text_a) = run(&a.sid, "ours");
+        let (code_b, text_b) = run(&b.sid, "other");
+        listener.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = ac::delete_profile(&ours);
+        let _ = ac::delete_profile(&other);
+        assert!(text_a.contains("no identities"), "the sandbox's container: exit {code_a}: {text_a}");
+        assert!(!text_b.contains("no identities") && code_b != 1, "another container got in: exit {code_b}: {text_b}");
     }
 }

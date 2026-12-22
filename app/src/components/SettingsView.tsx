@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { transition } from "../transition";
 import { PAGE_PURPOSE } from "./TopBar";
 import { ShieldHalf, LockKeyhole, Check, Images, Clock, Fingerprint, Folder, FolderSync, Globe, KeySquare, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, Terminal, TerminalSquare, type LucideIcon } from "lucide-react";
 import InfoTip from "./InfoTip";
@@ -23,6 +24,7 @@ import SecurityProfileSection from "./SecurityProfileSection";
 import { risksOf, showsAgents, showsDeveloper } from "../profile";
 import type { Run } from "../App";
 import { Drawer, IconTile, Modal, NumberTile, SecretIcon, useToast } from "./ui";
+import Select from "./Select";
 
 type Tab = "profile" | "general" | "appearance" | "icons" | "agents" | "types" | "vaults" | "browser" | "ssh" | "sync" | "headless" | "command" | "backup" | "diagnostics" | "help" | "about";
 
@@ -78,6 +80,8 @@ export default function SettingsView(props: {
   onClose: () => void;
   /** Opens the Agents page (linked from Access keys). */
   onOpenAgents?: () => void;
+  /** Opens a secret's Rules tab (an SSH key's hosts, offer and Git signing). */
+  onOpenRules?: (name: string) => void;
   /** Bumped when Keylo's data changed outside the window: keys, settings and Claude Code's status reload. */
   version: number;
   /** Which section to open first (e.g. "about" when arriving from the version number). */
@@ -103,7 +107,9 @@ export default function SettingsView(props: {
   const tabs = onPlatform.filter((t) => (t.id !== "agents" || showsAgents(usage))
     && (!["vaults", "headless", "command", "ssh"].includes(t.id) || showsDeveloper(usage)));
   const hiddenTabs = onPlatform.length - tabs.length;
-  const [tab, setTab] = useState<Tab>(props.initialTab ?? "profile");
+  const [tab, setTabNow] = useState<Tab>(props.initialTab ?? "profile");
+  // Changing section fades the pane from one to the next (the list of sections stays put).
+  const setTab = (t: Tab) => { if (t !== tab) transition(() => setTabNow(t)); };
   useEffect(() => { if (props.tabAsk && props.initialTab) setTab(props.initialTab); }, [props.tabAsk]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadProfile = () => {
     api.securityProfile().then(setProfile).catch(() => {});
@@ -287,7 +293,7 @@ export default function SettingsView(props: {
       {tab === "vaults" && <VaultsSection run={run} verifierName={info.verifierName} />}
 
       {tab === "browser" && <BrowserSection run={run} verifierName={info.verifierName} />}
-      {tab === "ssh" && <SshAgentSection run={run} verifierName={info.verifierName} />}
+      {tab === "ssh" && <SshAgentSection run={run} verifierName={info.verifierName} onOpenKey={props.onOpenRules} />}
 
       {tab === "sync" && <SyncSection run={run} verifierName={info.verifierName} />}
       {tab === "sync" && draft && (
@@ -347,7 +353,7 @@ export default function SettingsView(props: {
       )}
 
       {token && (
-        <Modal title={`Key '${token.name}' created`} onClose={() => setToken(null)} wide
+        <Modal icon={KeyRound} title={`Key '${token.name}' created`} onClose={() => setToken(null)} wide
           footer={<button className="button primary" onClick={() => setToken(null)}>Done</button>}>
           <p>This is the only time the key is shown.</p>
           <div className="form-actions start">
@@ -424,7 +430,7 @@ export function KeyEditor(props: {
   };
 
   return (
-    <Drawer title={e ? `Change ${e.name}` : "New access key"} onClose={props.onClose}
+    <Drawer icon={KeyRound} title={e ? `Change ${e.name}` : "New access key"} onClose={props.onClose}
       dirty={!!e && (scope !== e.scope || changes !== e.changes || JSON.stringify(cats) !== JSON.stringify(e.categories) || JSON.stringify(names) !== JSON.stringify(e.secrets) || JSON.stringify(codes) !== JSON.stringify(e.codes))}
       footer={<>
         <button className="button" onClick={props.onClose}>Cancel</button>
@@ -479,10 +485,8 @@ function CodesPicker({ codes, setCodes, secrets, types }: { codes: string[]; set
         </span>
       )}
       {addable.length > 0 && (
-        <select value="" aria-label="Allow a login's 2FA code" onChange={(ev) => ev.target.value && setCodes([...codes, ev.target.value])}>
-          <option value="">Allow a login's 2FA code…</option>
-          {addable.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
-        </select>
+        <Select value="" ariaLabel="Allow a login's 2FA code" onChange={(v) => v && setCodes([...codes, v])}
+          options={[{ value: "", label: "Allow a login's 2FA code…", disabled: true }, ...addable.map((s) => ({ value: s.name, label: s.name }))]} />
       )}
     </fieldset>
   );

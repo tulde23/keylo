@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ShieldAlert } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { api, message, type BrowserConsentRequest } from "../api";
 import { Modal, useToast } from "./ui";
@@ -48,7 +49,7 @@ export default function BrowserConsentPrompt() {
     : `'${request.name}'`;
 
   return (
-    <Modal
+    <Modal icon={ShieldAlert} danger
       title="This site may not be who it says it is"
       onClose={() => !busy && answer(false)}
       footer={

@@ -4,7 +4,7 @@
 // "Change" opens the change-password dialog; "Not important" sets a login aside.
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Check, ChevronDown, KeyRound, RefreshCw, Search } from "lucide-react";
+import { Check, ChevronDown, KeyRound, RefreshCw, Search, Flag } from "lucide-react";
 import InfoTip from "./InfoTip";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import { useToast } from "./ui";
@@ -253,7 +253,7 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
     <>
       <section className="card pw-start">
         <div className="pw-start-head">
-          <h2>Start here</h2>
+          <h2><Flag size={18} aria-hidden /> Start here</h2>
           <span className="muted small-text">Ranked by what someone would get into</span>
         </div>
         {starts.length ? (

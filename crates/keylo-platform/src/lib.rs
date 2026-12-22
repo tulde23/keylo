@@ -42,44 +42,70 @@ mod unix;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod file_vault;
 
-/// Called when a Windows Hello dialog that can't show Keylo's text opens (`Some(what it's for)`) and
-/// when it closes (`None`). See [`on_hello_prompt`].
-type HelloNotice = Box<dyn Fn(Option<&str>) + Send + Sync>;
+/// A Windows Hello dialog that can't show Keylo's text: opening (with what it's for), or closed
+/// (and whether you confirmed). See [`on_hello_prompt`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelloPrompt<'a> {
+    /// What it's for, and whether Hello's own dialog shows that too (then the app needn't, until it
+    /// closes: a face match closes it in about a second).
+    Open { what: &'a str, in_prompt: bool },
+    Closed { confirmed: bool },
+}
+
+type HelloNotice = Box<dyn Fn(HelloPrompt) + Send + Sync>;
 static HELLO_NOTICE: std::sync::OnceLock<HelloNotice> = std::sync::OnceLock::new();
 
 /// Lets the app say what a Windows Hello prompt is for. Some of Hello's dialogs (unlocking the vault,
 /// approving a change to Keylo's rules) come from the hardware key, which takes no message: Windows
 /// shows only "Making sure it's you". The app shows the reason itself while one is open. Without a
 /// handler (the CLI), the reason goes to the terminal. Set once, at startup.
-pub fn on_hello_prompt(notice: impl Fn(Option<&str>) + Send + Sync + 'static) {
+pub fn on_hello_prompt(notice: impl Fn(HelloPrompt) + Send + Sync + 'static) {
     let _ = HELLO_NOTICE.set(Box::new(notice));
+}
+
+/// Brings a window of this app to the front, even when another app has the foreground (where
+/// Windows' plain call only flashes the taskbar). For a request from another app (an SSH client, say)
+/// that's about to ask with Windows Hello: its prompt opens over the app's window, so that window has
+/// to be where you can see it. Does nothing on other systems.
+pub fn bring_to_front(_window: isize) {
+    #[cfg(windows)]
+    hello_key::bring_forward(windows::Win32::Foundation::HWND(_window as *mut core::ffi::c_void));
 }
 
 /// Tells the app (or the terminal) what an open Hello prompt is for, until dropped.
 #[cfg(windows)]
-pub(crate) struct HelloNoticeGuard(bool);
+pub(crate) struct HelloNoticeGuard {
+    shown: bool,
+    confirmed: bool,
+}
 
 #[cfg(windows)]
 impl HelloNoticeGuard {
-    pub(crate) fn show(message: &str) -> Self {
+    pub(crate) fn show(message: &str, in_prompt: bool) -> Self {
         match HELLO_NOTICE.get() {
             Some(notice) => {
-                notice(Some(message));
-                HelloNoticeGuard(true)
+                notice(HelloPrompt::Open { what: message, in_prompt });
+                HelloNoticeGuard { shown: true, confirmed: false }
             }
+            None if in_prompt => HelloNoticeGuard { shown: false, confirmed: false },
             None => {
                 eprintln!("{message}. Approve with Windows Hello.");
-                HelloNoticeGuard(false)
+                HelloNoticeGuard { shown: false, confirmed: false }
             }
         }
+    }
+
+    /// You confirmed it: the app says so as the notice closes.
+    pub(crate) fn confirmed(&mut self) {
+        self.confirmed = true;
     }
 }
 
 #[cfg(windows)]
 impl Drop for HelloNoticeGuard {
     fn drop(&mut self) {
-        if let (true, Some(notice)) = (self.0, HELLO_NOTICE.get()) {
-            notice(None);
+        if let (true, Some(notice)) = (self.shown, HELLO_NOTICE.get()) {
+            notice(HelloPrompt::Closed { confirmed: self.confirmed });
         }
     }
 }

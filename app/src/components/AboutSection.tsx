@@ -1,5 +1,5 @@
 import { Fragment, useState, type ReactNode } from "react";
-import { ArrowUpCircle, BookOpen, Bug, CheckCircle2, Copy, ExternalLink, FileLock2, FolderOpen, HardDrive, Lightbulb, Mail, MessageCircleQuestion, RefreshCw, ScanFace, Sparkles, Terminal, XCircle } from "lucide-react";
+import { ArrowUpCircle, BookOpen, Bug, CheckCircle2, Copy, ExternalLink, FileLock2, FolderOpen, HardDrive, Lightbulb, Mail, MessageCircleQuestion, RefreshCw, ScanFace, Sparkles, Terminal, XCircle, MessageSquare } from "lucide-react";
 import { api, message, type AppInfo, type UpdateInfo } from "../api";
 import { autoCheck, setAutoCheck } from "./UpdateNotice";
 import { useToast } from "./ui";
@@ -46,7 +46,7 @@ export default function AboutSection({ info }: { info: AppInfo }) {
       <UpdatesCard />
 
       <section className="card">
-        <h2>Send feedback</h2>
+        <h2><MessageSquare size={18} aria-hidden /> Send feedback</h2>
         <p className="muted small-text">
           Problems, ideas and questions go to Keylo's public GitHub page. Email stays between you and us.
           Keylo fills in its version and your system, never anything from your vault. Don't paste a secret's value.
@@ -60,7 +60,7 @@ export default function AboutSection({ info }: { info: AppInfo }) {
       </section>
 
       <section className="card">
-        <h2>This install</h2>
+        <h2><HardDrive size={18} aria-hidden /> This install</h2>
         <div className="about-tiles">
           {tiles.map((t) => (
             <div key={t.label} className="about-tile">
@@ -179,7 +179,7 @@ function UpdatesCard() {
 
   return (
     <section className="card">
-      <h2>Updates</h2>
+      <h2><RefreshCw size={18} aria-hidden /> Updates</h2>
       <div className={`update-panel ${tone}`} role="status" aria-live="polite">
         <span className="update-panel-icon">{icon}</span>
         <div className="update-panel-text">

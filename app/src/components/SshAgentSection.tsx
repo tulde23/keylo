@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { AlertTriangle, CheckCircle2, KeyRound, KeySquare, Loader2, SquareTerminal, Terminal, Undo2, Wrench } from "lucide-react";
-import { api, type SshAgentStatus, type SshKeyStatus } from "../api";
+import { AlertTriangle, CheckCircle2, KeyRound, KeySquare, Loader2, Plus, SquareTerminal, Terminal, Undo2, Wrench } from "lucide-react";
+import { api, type SshAgentStatus, type SshKeyStatus, type SshOffer, type SshWslDistro } from "../api";
+import { NewSshKeyDialog, OfferSelect, SSH_KEY_CHANGED } from "./SshKeyParts";
 import type { Run } from "../App";
 import { useToast } from "./ui";
+import Loading from "./Loading";
 
 /** Windows' own ssh: the one that uses the agent's pipe. */
 const WINDOWS_SSH = "C:/Windows/System32/OpenSSH/ssh.exe";
@@ -12,19 +14,31 @@ const WINDOWS_SSH = "C:/Windows/System32/OpenSSH/ssh.exe";
  * Settings → SSH agent: turn Keylo's SSH agent on or off, choose which SSH keys it offers, and set up
  * what uses it (Windows' agent service, Git for Windows, WSL; `~/.ssh/config` on macOS and Linux).
  */
-export default function SshAgentSection({ run, verifierName }: { run: Run; verifierName: string }) {
+export default function SshAgentSection({ run, verifierName, onOpenKey }: { run: Run; verifierName: string;
+  /** Opens a key's own page (its Rules tab), over this one. */
+  onOpenKey?: (name: string) => void }) {
   const toast = useToast();
   const [status, setStatus] = useState<SshAgentStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [making, setMaking] = useState(false);
   /** The setup step running now, shown in its row: which row, and what it's doing. */
   const [working, setWorking] = useState<{ row: string; step: string } | null>(null);
 
+  // WSL is checked on its own, once, since starting each distribution takes seconds: the rest of
+  // the page doesn't wait for it, and only the WSL actions check it again.
+  const [wsl, setWsl] = useState<SshWslDistro[] | null>(null);
   const load = useCallback(() => { api.sshAgentStatus().then(setStatus).catch(() => {}); }, []);
+  useEffect(() => {
+    if (/win/i.test(navigator.platform || navigator.userAgent)) api.sshAgentWsl().then(setWsl).catch(() => setWsl([]));
+    else setWsl([]);
+  }, []);
   useEffect(() => {
     load();
     // A key added or edited while this is open shows up here.
     const stop = listen("keylo://data-changed", load);
-    return () => { stop.then((f) => f()); };
+    // ...and so does a change made in a key's own panel, opened over this page.
+    window.addEventListener(SSH_KEY_CHANGED, load);
+    return () => { stop.then((f) => f()); window.removeEventListener(SSH_KEY_CHANGED, load); };
   }, [load]);
 
   /** Runs an action. With `row`, that row shows a spinner and `step` (which `f` can update as it goes). */
@@ -37,6 +51,7 @@ export default function SshAgentSection({ run, verifierName }: { run: Run; verif
     setWorking(null);
     if (next) {
       setStatus(next);
+      if (row?.startsWith("wsl:")) setWsl(next.wsl);
       const message = done?.(next);
       if (message) toast(message);
     }
@@ -54,7 +69,7 @@ export default function SshAgentSection({ run, verifierName }: { run: Run; verif
     toast(problems.length === 0 ? "Filled in the public keys." : `Couldn't read ${problems.map(([n, why]) => `${n} (${why})`).join(", ")}.`);
   };
 
-  if (!status) return null;
+  if (!status) return <Loading label="Checking the SSH agent…" />;
   const windows = status.service !== null;
   const missing = status.keys.filter((k) => k.state !== "ready");
 
@@ -91,16 +106,22 @@ export default function SshAgentSection({ run, verifierName }: { run: Run; verif
       </section>
 
       <section className="card">
-        <h2 className="critical-title neutral"><KeyRound size={18} aria-hidden /> Keys</h2>
+        <div className="card-head-row">
+          <h2 className="critical-title neutral"><KeyRound size={18} aria-hidden /> Keys</h2>
+          <button className="button small" disabled={busy} onClick={() => setMaking(true)}><Plus size={14} aria-hidden /> New SSH key</button>
+        </div>
         <p className="muted">
           Offer only the keys you use: <span className="mono">ssh</span> tries each one in turn, and servers stop after a
-          few. A key with no host isn't offered until you choose.
+          few. A key with no host isn't offered until you choose. <b>Only for its hosts</b> offers a key only when ssh
+          connects to one of them.
         </p>
+        {making && <NewSshKeyDialog run={run} onClose={() => setMaking(false)} onMade={load} />}
         {status.keys.length === 0 ? (
-          <p className="muted">No SSH keys yet. Add one with the SSH key type, and paste its private key.</p>
+          <p className="muted">No SSH keys yet. Make one with <b>New SSH key</b>, or add one with the SSH key type and paste its private key.</p>
         ) : (
           <ul className="key-list">
             {status.keys.map((k) => <KeyRow key={k.name} k={k} busy={busy}
+              onOpen={onOpenKey ? () => onOpenKey(k.name) : undefined}
               onOffer={(offer) => act(() => api.sshAgentSetOffer(k.name, offer))} />)}
           </ul>
         )}
@@ -148,7 +169,8 @@ export default function SshAgentSection({ run, verifierName }: { run: Run; verif
                 onClick={() => act(api.sshAgentSetupGit, () => "Git now uses Windows' ssh.", "git", "Changing Git's setting…")}
                 onRestore={status.gitSshBefore !== null ? () => act(api.sshAgentRestoreGit, () => "Git's ssh setting is back as it was.", "git", "Putting Git's setting back…") : undefined} />
             )}
-            {status.wsl.map((d) => (
+            {wsl === null && <li className="key-row"><Loading inline label="Checking WSL…" /></li>}
+            {(wsl ?? []).map((d) => (
               <SetupRow key={d.name} title={`WSL: ${d.name}`}
                 text={d.setUp ? (d.hasSocat ? "Ready. Try ssh-add -l in a new terminal there." : "Set up, but socat is missing. Choose Set up again to install it.")
                   : d.hasSocat ? "Not set up." : "Not set up. Set up also installs socat, which it needs."}
@@ -188,18 +210,18 @@ export default function SshAgentSection({ run, verifierName }: { run: Run; verif
   );
 }
 
-function KeyRow({ k, busy, onOffer }: { k: SshKeyStatus; busy: boolean; onOffer: (o: "always" | "never") => void }) {
+function KeyRow({ k, busy, onOffer, onOpen }: { k: SshKeyStatus; busy: boolean; onOffer: (o: SshOffer) => void; onOpen?: () => void }) {
   return (
     <li className="key-row">
       <KeySquare size={18} />
       <div className="key-text">
-        <strong>{k.name}</strong>
+        {onOpen
+          ? <button type="button" className="link-button ssh-key-name" onClick={onOpen} title={`Open ${k.name}: its servers, Git signing and more`}>{k.name}</button>
+          : <strong>{k.name}</strong>}
         <span className="muted mono">{k.fingerprint ?? "No public key saved"}</span>
+        <span className="muted small-text">{k.hosts.length ? `Signs in only to ${k.hosts.join(", ")}` : "Signs in to any server"}</span>
       </div>
-      <select value={k.offer} disabled={busy} aria-label={`Offer ${k.name} to SSH`} onChange={(e) => onOffer(e.target.value as "always" | "never")}>
-        <option value="always">Offer to SSH</option>
-        <option value="never">Don't offer</option>
-      </select>
+      <OfferSelect name={k.name} offer={k.offer} hosts={k.hosts} busy={busy} onOffer={onOffer} />
     </li>
   );
 }

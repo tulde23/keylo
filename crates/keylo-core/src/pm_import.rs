@@ -405,7 +405,7 @@ fn combine(rows: &[&Entry]) -> (Entry, Vec<String>) {
     (out, older)
 }
 
-fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&str>, choices: &Choices, store: &SecretStore, write: bool) -> Result<PasswordImport> {
+pub(crate) fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&str>, choices: &Choices, store: &SecretStore, write: bool) -> Result<PasswordImport> {
     let (format, entries, mut skipped) = read;
     let source = source_tag(&format);
     let types = SecretTypeCatalog::in_dir(store.data_dir());

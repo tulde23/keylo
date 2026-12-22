@@ -157,8 +157,9 @@ you started**. That's a ceiling for every local secrets manager, and Keylo is bu
   proxy, and a program started through Task Scheduler, WMI or COM runs outside it. On a computer with sync,
   malware could use this device's keys to approve or remove a device. With **basic** policy signing,
   malware aimed at Keylo could re-sign policy. Once you approve a program for an SSH key in the
-  [SSH agent](/docs/ssh-agent/), that program can sign with the key until the approval ends, and so
-  can a server you forward the agent to.
+  [SSH agent](/docs/ssh-agent/), that program can sign with the key until the approval ends, to any
+  server the key may sign in to. A key with no allowed hosts can sign in anywhere. Its allowed hosts
+  are checked against `known_hosts`, which malware running as you could edit.
 - **Harden:** `hello = always` or a short session; command rules on every secret an agent can reach;
   scoped, expiring keys; `keylo shell`; presence-level policy signing; a master passphrase so a locked
   vault is closed.

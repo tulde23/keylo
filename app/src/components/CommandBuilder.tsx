@@ -4,6 +4,7 @@ import { api, type Service } from "../api";
 import type { Run } from "../App";
 import ProgramPicker, { fileOf, ProgramGlyph } from "./ProgramPicker";
 import { useToast } from "./ui";
+import Select from "./Select";
 
 /**
  * Quotes a word for the command line when it has spaces or quotes (works in PowerShell, cmd, bash, zsh).
@@ -114,9 +115,8 @@ export default function CommandBuilder({ reference, hints, fields, defaultVariab
         {fields.length > 1 && !binary && (
           <label className="cmd-field">
             <span>Which field</span>
-            <select value={field} onChange={(e) => { setField(e.target.value); setVariable(varFor(e.target.value)); }}>
-              {fields.map((f) => <option key={f.id} value={f.id}>{f.label}{f.main ? " (main)" : ""}</option>)}
-            </select>
+            <Select value={field} onChange={(v) => { setField(v); setVariable(varFor(v)); }} ariaLabel="Field"
+              options={fields.map((f) => ({ value: f.id, label: `${f.label}${f.main ? " (main)" : ""}` }))} />
           </label>
         )}
         <label className="cmd-field">

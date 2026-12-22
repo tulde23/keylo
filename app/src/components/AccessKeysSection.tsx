@@ -102,7 +102,7 @@ function HowKeysWork({ platform, verifierName }: { platform: string; verifierNam
   ];
   return (
     <section className="card how-keys">
-      <h2>How keys work</h2>
+      <h2><KeyRound size={18} aria-hidden /> How keys work</h2>
       <div className="how-keys-facts">
         {facts.map((f) => (
           <div key={f.title} className="how-keys-fact">

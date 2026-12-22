@@ -104,6 +104,25 @@ pub async fn confirm_always(window: &WebviewWindow, message: &str) -> Res<()> {
         .map_err(err)
 }
 
+/// Brings Keylo's window to the front for a request from another app (an SSH client, the browser
+/// extension, an app started from Keylo) that's about to ask you: Windows Hello's prompt opens over
+/// this window, so it has to be where you can see it, and it says what's asking. Restores it when
+/// minimized and takes the foreground even while another app has it (where set_focus alone only
+/// flashes the taskbar). Call it only when you're about to be asked, never for a request that goes
+/// through without asking.
+pub fn bring_forward(app: &tauri::AppHandle) -> Option<WebviewWindow> {
+    use tauri::Manager;
+    let w = app.get_webview_window("main")?;
+    let _ = w.unminimize();
+    let _ = w.show();
+    let _ = w.set_focus();
+    #[cfg(windows)]
+    if let Ok(h) = w.hwnd() {
+        keylo_platform::bring_to_front(h.0 as isize);
+    }
+    Some(w)
+}
+
 pub fn require_unlocked(state: &State<'_, AppState>) -> Res<()> {
     if state.gate.lock().unwrap().is_unlocked() { Ok(()) } else { Err(LOCKED.into()) }
 }

@@ -188,6 +188,22 @@ model) and **Settings**.
 
 Phase 1 is steps 1–3 plus WSL forwarding. Phase 2 is steps 4–6.
 
+### As built in phase 2
+
+- **Allowed hosts** are the key's `host` field, its own egress rules and its folders' egress rules,
+  together. A key with none of them signs in anywhere. A name from `~/.ssh/config` is matched through
+  its `HostName` (`ssh -G`).
+- **WSL**: the relay passes the distribution's `known_hosts` path (`known-hosts@keylo.dev`), and the
+  agent takes only a `\\wsl.localhost\` or `\\wsl$\` path ending in `.ssh\known_hosts`.
+- **Host certificates** (`@cert-authority`) aren't checked yet: such a server can't use a key that
+  has allowed hosts.
+- **Keylo shell**: the shell process serves the sandbox's agent, at a pipe open to the sandbox's
+  AppContainer on Windows, or a socket bound into the sandbox elsewhere. The network limit still
+  carries only HTTPS, so `ssh` out of a sandbox needs `--no-isolate-net` for now. An SSH key's hosts
+  don't widen the sandbox's website allowlist.
+- **Git signing** sets `gpg.ssh.program` too: Windows' own `ssh-keygen` (Git's bundled one can't
+  reach the pipe), or a two-line script that sets `SSH_AUTH_SOCK` (macOS, Linux).
+
 ## Decisions
 
 1. The agent is off until turned on, even after setup.

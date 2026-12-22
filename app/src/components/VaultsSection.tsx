@@ -3,6 +3,7 @@ import { Boxes, CheckCircle2, Cloud, KeyRound, Link2, Plus, Server, Shield, Tras
 import { api, type ProviderStatus, type VaultEnvironment, type VaultProvider } from "../api";
 import type { Run } from "../App";
 import { useToast } from "./ui";
+import Loading from "./Loading";
 
 const settingLabel = (key: string) =>
   ({ kms_key_id: "KMS key ID", vault_name: "Key vault" } as Record<string, string>)[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " ");
@@ -44,13 +45,14 @@ export default function VaultsSection({ run, verifierName }: { run: Run; verifie
           vault's own command-line tool and keeps none of its credentials.
         </p>
       </section>
+      {providers === null && <Loading label="Checking your vaults…" />}
       {shown.map((p) => (
         <ProviderCard key={p.id} provider={p} run={run} verifierName={verifierName} onSaved={setProviders}
           onCancel={isSetUp(p) ? undefined : () => setAdded((a) => a.filter((id) => id !== p.id))} />
       ))}
       {providers && available.length > 0 && (
         <section className="card provider-picker">
-          <h2>{shown.length ? "Add a provider" : "Choose a vault to connect"}</h2>
+          <h2><Plus size={18} aria-hidden /> {shown.length ? "Add a provider" : "Choose a vault to connect"}</h2>
           <p className="muted small-text">{shown.length ? "Connect another vault." : "None are set up yet. Pick the vault you use; you can add more later."}</p>
           <div className="provider-picks">
             {available.map((p) => {

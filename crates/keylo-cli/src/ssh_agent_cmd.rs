@@ -3,7 +3,9 @@
 //! - `keylo ssh-agent relay` passes one connection to the agent and back over stdin and stdout.
 //!   WSL uses it: `socat` listens on a socket in Linux and runs `keylo.exe ssh-agent relay` for each
 //!   connection, which reaches the agent's pipe on Windows. It reads no secrets and needs no unlock;
-//!   the agent asks you as it does for any program.
+//!   the agent asks you as it does for any program. `--known-hosts PATH` names the distribution's
+//!   known_hosts (as Windows reaches it, `\\wsl.localhost\…`), so the agent can check which server
+//!   WSL's ssh signs in to.
 //! - `keylo ssh-agent status` says where the agent listens and whether it's answering.
 
 use std::io::{Read, Write};
@@ -16,9 +18,10 @@ use crate::{fail, usage};
 
 pub fn ssh_agent_cmd(args: &Args) -> CliResult<i32> {
     let action = args.optional_positional(0).map(|a| a.to_lowercase()).unwrap_or_else(|| "status".into());
+    let known_hosts = args.option("known-hosts");
     args.throw_on_unknown(None)?;
     match action.as_str() {
-        "relay" => relay(),
+        "relay" => relay(known_hosts.as_deref()),
         "status" => status(),
         other => usage!("Unknown 'keylo ssh-agent' action '{other}'. Try: status, or relay."),
     }
@@ -58,15 +61,33 @@ fn read_message(from: &mut dyn Read) -> std::io::Result<Option<Vec<u8>>> {
 
 /// Passes requests from stdin to the agent and its answers to stdout, one at a time (the protocol
 /// is a request, then its answer), until stdin closes.
-fn relay() -> CliResult<i32> {
+fn relay(known_hosts: Option<&str>) -> CliResult<i32> {
     let mut agent = match connect() {
         Ok(a) => a,
         Err(e) => fail!("Keylo's SSH agent isn't answering ({e}). Open Keylo, and turn the agent on in Settings → SSH agent."),
     };
+    if let Some(path) = known_hosts {
+        // The agent's answer (taken or not) isn't ssh's business: read it here.
+        agent.write_all(&known_hosts_message(path))?;
+        agent.flush()?;
+        let _ = read_message(&mut *agent)?;
+    }
     let mut input = std::io::stdin().lock();
     let mut output = std::io::stdout().lock();
     pump(&mut input, &mut *agent, &mut output)?;
     Ok(0)
+}
+
+/// The extension message naming WSL's known_hosts (framed).
+fn known_hosts_message(path: &str) -> Vec<u8> {
+    let mut body = vec![27u8]; // SSH_AGENTC_EXTENSION
+    for part in [b"known-hosts@keylo.dev" as &[u8], path.as_bytes()] {
+        body.extend((part.len() as u32).to_be_bytes());
+        body.extend(part);
+    }
+    let mut out = (body.len() as u32).to_be_bytes().to_vec();
+    out.extend(body);
+    out
 }
 
 fn pump(input: &mut dyn Read, agent: &mut dyn Conn, output: &mut dyn Write) -> std::io::Result<()> {

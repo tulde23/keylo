@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowRight, Folder, FolderPlus, Home, Search, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, Folder, FolderPlus, Home, Search, ShieldCheck, FolderInput } from "lucide-react";
 import { api, message, type CategorySummary, type MoveInput, type MovePlan } from "../api";
 import type { Run } from "../App";
 import { buildCategoryTree, leaf, visibleNodes } from "../categoryTree";
@@ -113,7 +113,7 @@ export default function MoveDialog({ subject, categories, run, onClose, onMoved 
   const renames = plan?.renames ?? [];
 
   return (
-    <Modal title={title} onClose={onClose} wide
+    <Modal icon={FolderInput} title={title} onClose={onClose} wide
       footer={
         <>
           {target !== null && subject.kind === "secrets" && <button className="button" onClick={() => setTarget(null)} disabled={busy}>Back</button>}

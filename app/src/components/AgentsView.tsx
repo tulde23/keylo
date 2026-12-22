@@ -543,7 +543,7 @@ function SnippetDialog({ info, name, token, onClose }: { info: AppInfo; name: st
   const toast = useToast();
   const json = JSON.stringify({ mcpServers: { keylo: { command: info.keyloPath, args: ["mcp"], env: { KEYLO_ACCESS_KEY: token, KEYLO_NO_AMBIENT: "1" } } } }, null, 2);
   return (
-    <Modal title={`Connect ${name}`} onClose={onClose} wide footer={<button className="button primary" onClick={onClose}>Done</button>}>
+    <Modal icon={Plug} title={`Connect ${name}`} onClose={onClose} wide footer={<button className="button primary" onClick={onClose}>Done</button>}>
       <p>Add this to {name}'s MCP settings (often a file called <code>mcp.json</code>; some apps call the list <code>servers</code> instead of <code>mcpServers</code>). Then restart {name}.</p>
       <div className="code-line snippet">
         <pre className="mono">{json}</pre>

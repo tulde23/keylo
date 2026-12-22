@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, Check, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, Check, Eye, EyeOff, Merge } from "lucide-react";
 import { api, type Secret, type SecretType } from "../api";
 import { leaf } from "../categoryTree";
 import type { Run } from "../App";
@@ -141,7 +141,7 @@ export default function MergeConflicts({ secrets, typeOf, run, onResolved, onClo
   };
 
   return (
-    <Modal title={`Resolve sync conflicts (${pairs.length})`} onClose={onClose} wide>
+    <Modal icon={Merge} title={`Resolve sync conflicts (${pairs.length})`} onClose={onClose} wide>
       <p className="muted" style={{ marginTop: 0 }}>
         Two devices changed these secrets at the same time. The newest change was kept; choose what to keep for each.
       </p>
