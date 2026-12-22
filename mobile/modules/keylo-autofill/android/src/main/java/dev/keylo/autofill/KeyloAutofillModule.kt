@@ -14,6 +14,11 @@ import androidx.credentials.providerevents.transfer.CredentialTypes
 import androidx.credentials.providerevents.transfer.ExportEntry
 import androidx.credentials.providerevents.transfer.ImportCredentialsRequest
 import androidx.credentials.providerevents.transfer.RegisterExportRequest
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.appupdate.AppUpdateOptions
+import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.UpdateAvailability
+import com.google.android.play.core.ktx.requestAppUpdateInfo
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -27,6 +32,19 @@ class KeyloAutofillModule : Module() {
     get() = appContext.reactContext?.getSystemService(AutofillManager::class.java)
 
   private var pickerOpenedAt = 0L
+
+  /** The app that installed Keylo (Google Play is "com.android.vending"), or null when unknown. */
+  private fun installer(context: Context): String? =
+    try {
+      if (android.os.Build.VERSION.SDK_INT >= 30) {
+        context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+      } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.getInstallerPackageName(context.packageName)
+      }
+    } catch (_: Exception) {
+      null
+    }
 
   /** Android's Settings app, where Autofill lives (under Passwords or System, by maker). */
   private fun openSettingsApp(activity: android.app.Activity): Boolean =
@@ -304,6 +322,42 @@ class KeyloAutofillModule : Module() {
       }
     }
 
+    /**
+     * Whether Google Play has a newer Keylo, asked through the Play Store app on the phone. Null when
+     * Play can't say: Keylo wasn't installed from Play, or there's no Play Store.
+     */
+    AsyncFunction("updateInfo") Coroutine { ->
+      val ctx = appContext.reactContext ?: return@Coroutine null
+      // Play answers only for a copy it installed: for one from adb or another store it may say
+      // "no update" when it simply doesn't know.
+      if (installer(ctx) != PLAY_STORE) return@Coroutine null
+      try {
+        val info = AppUpdateManagerFactory.create(ctx).requestAppUpdateInfo()
+        val availability = info.updateAvailability()
+        mapOf(
+          "available" to (availability == UpdateAvailability.UPDATE_AVAILABLE ||
+            availability == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS),
+          "versionCode" to info.availableVersionCode(),
+        )
+      } catch (_: Exception) {
+        null
+      }
+    }
+
+    /** Opens Google Play's update screen for Keylo, which installs it and restarts. False when it can't. */
+    AsyncFunction("startUpdate") Coroutine { ->
+      val activity = appContext.currentActivity ?: return@Coroutine false
+      try {
+        val manager = AppUpdateManagerFactory.create(activity)
+        val info = manager.requestAppUpdateInfo()
+        if (!info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)) return@Coroutine false
+        manager.startUpdateFlow(info, activity, AppUpdateOptions.newBuilder(AppUpdateType.IMMEDIATE).build())
+        true
+      } catch (_: Exception) {
+        false
+      }
+    }
+
     /** Closes the fill screen after saving. */
     Function("done") {
       val s = screen ?: return@Function false
@@ -328,6 +382,7 @@ class KeyloAutofillModule : Module() {
     private val CHROME_PACKAGES = listOf("com.android.chrome", "com.chrome.beta")
     private const val CHROME_MODE_COLUMN = "autofill_third_party_state"
     private const val EXPORT_ID = "keylo"
+    private const val PLAY_STORE = "com.android.vending"
     /** What Keylo sends and takes: logins, passkeys, one-time codes, notes. */
     private val EXPORT_TYPES = setOf(
       CredentialTypes.CREDENTIAL_TYPE_BASIC_AUTH,

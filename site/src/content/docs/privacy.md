@@ -5,7 +5,7 @@ tableOfContents: true
 editUrl: false
 ---
 
-_Last updated: December 19, 2026_
+_Last updated: December 22, 2026_
 
 This policy covers the Keylo desktop app, the `keylo` command line, the Keylo mobile app ("Keylo
 Vault"), the Keylo browser extension and this website. "We" means Admonis LLC, the company that makes Keylo. Using Keylo is also
@@ -83,13 +83,19 @@ credit decisions or anything other than filling and saving your logins. See
 
 Keylo connects to the internet only in these cases:
 
-### Update check (desktop only)
+### Update check
 
 The desktop app checks for a new version a few seconds after it starts and every 6 hours. It
 downloads `https://github.com/tulde23/keylo/releases/latest/download/latest.json` from GitHub. It
 sends nothing about you or your secrets. GitHub sees the request like any download, including your
-IP address. You can turn the automatic check off in **Settings → About**. The mobile app doesn't
-check for updates; the app store does that.
+IP address. You can turn the automatic check off in **Settings → About**.
+
+The mobile app checks at most once a day, a few seconds after it opens, and when you tap **Check for
+updates** in **Settings → Feedback & about**. You can turn the daily check off there. On iPhone and
+iPad it asks Apple's public App Store lookup
+(`https://itunes.apple.com/lookup?bundleId=dev.keylo.app`) for Keylo's current version. On Android
+it asks the Google Play app on your phone. It sends nothing about you or your secrets. Apple or
+Google sees the request, including your IP address. The store installs the update.
 
 ### Leaked passwords (optional, desktop only)
 

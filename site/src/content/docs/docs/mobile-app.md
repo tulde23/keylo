@@ -26,7 +26,13 @@ The Android app is on Google Play. The iPhone and iPad app is still in beta. See
   [support@keylo.dev](mailto:support@keylo.dev?subject=iPhone%20beta%20invite) with your Apple
   account's email address. When it arrives, open it on your device and choose **Accept**, then **Install**.
 
-Updates arrive through Google Play and TestFlight like any other app.
+Updates arrive through Google Play, the App Store and TestFlight like any other app. Keylo also checks
+once a day, a few seconds after it opens. When there's a newer version, a note above your secrets
+says so: tap it to update, or close it to skip that version. To check now, open **Settings → Feedback &
+about** and tap **Check for updates**. On Android, Google Play's update screen opens and installs the
+update. On iPhone and iPad, Keylo's App Store page opens. Turn off **Check automatically** there to
+stop the daily check. A TestFlight beta isn't in the App Store, so check for its
+updates in the TestFlight app.
 
 ## Getting started
 
