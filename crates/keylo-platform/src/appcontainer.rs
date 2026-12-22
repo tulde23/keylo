@@ -298,8 +298,18 @@ pub fn hold(path: &Path, sid: &Sid, how: Hold) -> Result<(), String> {
         &format!("Couldn't read the permissions of {}", path.display()),
         unsafe { GetNamedSecurityInfoW(&name, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, None, None, Some(&mut dacl), None, &mut sd) },
     )?;
-    // A copy of the DACL without the container's entries, everything else made explicit.
-    let mut copy: Vec<u8> = if dacl.is_null() { Vec::new() } else { unsafe { std::slice::from_raw_parts(dacl as *const u8, (*dacl).AclSize as usize) }.to_vec() };
+    // A copy of the DACL without the container's entries, everything else made explicit. Held in
+    // u32s so it has the 4-byte alignment an ACL needs (a byte buffer only promises 1).
+    let mut copy: Vec<u32> = if dacl.is_null() {
+        Vec::new()
+    } else {
+        unsafe {
+            let size = (*dacl).AclSize as usize;
+            let mut buf = vec![0u32; size.div_ceil(4)];
+            std::ptr::copy_nonoverlapping(dacl as *const u8, buf.as_mut_ptr() as *mut u8, size);
+            buf
+        }
+    };
     unsafe {
         let _ = LocalFree(Some(HLOCAL(sd.0)));
     }

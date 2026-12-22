@@ -5,8 +5,13 @@ import type { Run } from "../App";
 import ProgramPicker, { fileOf, ProgramGlyph } from "./ProgramPicker";
 import { useToast } from "./ui";
 
-/** Quotes a word for the command line when it has spaces or quotes (works in PowerShell, cmd, bash, zsh). */
-const quote = (v: string) => (/[\s"]/.test(v) ? `"${v.replace(/"/g, '\\"')}"` : v);
+/**
+ * Quotes a word for the command line when it has spaces or quotes (works in PowerShell, cmd, bash, zsh).
+ * Backslashes are doubled only where they come before a quote or the closing quote, so a Windows path
+ * keeps its single backslashes and a trailing one can't swallow the closing quote.
+ */
+const quote = (v: string) =>
+  /[\s"]/.test(v) ? `"${v.replace(/(\\*)("|$)/g, (_, slashes: string, q: string) => slashes + slashes + (q ? '\\"' : ""))}"` : v;
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** A program's name as command rules see it: the file name, without .exe. */
 const programName = (p: string) => (p.split(/[\\/]/).pop() ?? p).replace(/\.exe$/i, "").toLowerCase();
