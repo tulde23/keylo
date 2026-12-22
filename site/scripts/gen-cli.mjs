@@ -48,6 +48,7 @@ const GUIDES = {
   BACKUP: ['Import, export and backup', '/docs/import-export-backup/'],
   SYNC: ['Sync', '/docs/sync/'],
   BROWSER: ['The browser extension', '/docs/browser-extension/'],
+  'SSH AGENT': ['SSH agent', '/docs/ssh-agent/'],
   'HEADLESS / SSH': ['Servers, WSL and containers', '/docs/servers-and-containers/'],
   'SIGNED POLICY': ['Signed policy', '/docs/security/signed-policy/'],
 };
@@ -116,7 +117,7 @@ matches the current release.
 
 `;
 for (const s of sections) {
-  md += `## ${sentence(s.title).replace('Vault · session', 'Vault and session').replace('Headless / ssh', 'Headless and SSH')}\n\n`;
+  md += `## ${sentence(s.title).replace('Vault · session', 'Vault and session').replace('Headless / ssh', 'Headless and SSH').replace('Ssh agent', 'SSH agent')}\n\n`;
   const guide = GUIDES[s.title];
   if (guide) md += `Guide: [${guide[0]}](${guide[1]}).\n\n`;
   // One heading per command: its forms (get NAME, get NAME... --json) are listed under it, each

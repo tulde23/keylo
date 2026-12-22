@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PAGE_PURPOSE } from "./TopBar";
-import { ShieldHalf, LockKeyhole, Check, Images, Clock, Fingerprint, Folder, FolderSync, Globe, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, Terminal, TerminalSquare, type LucideIcon } from "lucide-react";
+import { ShieldHalf, LockKeyhole, Check, Images, Clock, Fingerprint, Folder, FolderSync, Globe, KeySquare, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, Terminal, TerminalSquare, type LucideIcon } from "lucide-react";
 import InfoTip from "./InfoTip";
 import { api, type SecurityProfile, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type ChangePolicy, type KeyInput, type KeyScope, type Secret, type SecretType, type Settings } from "../api";
 import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
@@ -9,6 +9,7 @@ import BackupSection from "./BackupSection";
 import SyncSection from "./SyncSection";
 import HeadlessSection from "./HeadlessSection";
 import BrowserSection from "./BrowserSection";
+import SshAgentSection from "./SshAgentSection";
 import VaultsSection from "./VaultsSection";
 import VaultSecuritySection from "./VaultSecuritySection";
 import HelpSection from "./HelpSection";
@@ -23,7 +24,7 @@ import { risksOf, showsAgents, showsDeveloper } from "../profile";
 import type { Run } from "../App";
 import { Drawer, IconTile, Modal, NumberTile, SecretIcon, useToast } from "./ui";
 
-type Tab = "profile" | "general" | "appearance" | "icons" | "agents" | "types" | "vaults" | "browser" | "sync" | "headless" | "command" | "backup" | "diagnostics" | "help" | "about";
+type Tab = "profile" | "general" | "appearance" | "icons" | "agents" | "types" | "vaults" | "browser" | "ssh" | "sync" | "headless" | "command" | "backup" | "diagnostics" | "help" | "about";
 
 /** Settings' sections, in small groups so the list reads at a glance. */
 const GROUPS = ["You", "Data", "Connections", "Help"] as const;
@@ -38,6 +39,7 @@ const TABS: { id: Tab; label: string; icon: LucideIcon; group: (typeof GROUPS)[n
   { id: "vaults", label: "Vault providers", icon: Link2, group: "Data" },
   { id: "agents", label: "Access keys", icon: KeyRound, group: "Connections" },
   { id: "browser", label: "Browser", icon: Globe, group: "Connections" },
+  { id: "ssh", label: "SSH agent", icon: KeySquare, group: "Connections" },
   { id: "headless", label: "Headless access", icon: TerminalSquare, group: "Connections" },
   { id: "command", label: "Command line", icon: Terminal, group: "Connections" },
   { id: "diagnostics", label: "Diagnostics", icon: Stethoscope, group: "Help" },
@@ -99,7 +101,7 @@ export default function SettingsView(props: {
   const onPlatform = TABS.filter((t) => (t.id !== "command" || info.platform === "macOS")
     && (t.id !== "general" || info.platform === "Windows" || info.platform === "macOS"));
   const tabs = onPlatform.filter((t) => (t.id !== "agents" || showsAgents(usage))
-    && (!["vaults", "headless", "command"].includes(t.id) || showsDeveloper(usage)));
+    && (!["vaults", "headless", "command", "ssh"].includes(t.id) || showsDeveloper(usage)));
   const hiddenTabs = onPlatform.length - tabs.length;
   const [tab, setTab] = useState<Tab>(props.initialTab ?? "profile");
   useEffect(() => { if (props.tabAsk && props.initialTab) setTab(props.initialTab); }, [props.tabAsk]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -285,6 +287,7 @@ export default function SettingsView(props: {
       {tab === "vaults" && <VaultsSection run={run} verifierName={info.verifierName} />}
 
       {tab === "browser" && <BrowserSection run={run} verifierName={info.verifierName} />}
+      {tab === "ssh" && <SshAgentSection run={run} verifierName={info.verifierName} />}
 
       {tab === "sync" && <SyncSection run={run} verifierName={info.verifierName} />}
       {tab === "sync" && draft && (

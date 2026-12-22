@@ -26,3 +26,7 @@ reason = "zvariant_derive merged into zbus 6; Linux only, waiting on tauri-plugi
 id = "RUSTSEC-2026-0374"
 reason = "basic-toml is unmaintained; used by UniFFI's build tooling for the phone crate to read uniffi.toml at build time, not shipped"
 
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2023-0071"
+reason = "rsa (Marvin timing) is in Cargo.lock only as an optional dependency of ssh-key; Keylo leaves ssh-key's rsa feature off, so the crate isn't built (cargo tree -i rsa prints nothing). The SSH agent's RSA signing uses aws-lc-rs. Drop this if rsa ever enters the build graph"

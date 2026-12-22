@@ -125,6 +125,11 @@ export const HELP = {
     text: "The Keylo extension fills your logins in Chrome, Edge and Brave, only on the site each one is saved for. Link a browser once, and unlink it here.",
     doc: "browser-extension",
   },
+  "settings.ssh": {
+    title: "SSH agent",
+    text: "Keylo holds your SSH keys for ssh and git, and asks you before a program uses one. Choose which keys it offers.",
+    doc: "ssh-agent",
+  },
   "settings.sync": {
     title: "Sync",
     text: "Keep your vault the same on your computers and phone, through a folder or cloud drive you choose. It stays encrypted.",

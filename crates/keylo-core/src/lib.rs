@@ -81,6 +81,7 @@ pub mod secrets;
 pub mod services;
 pub mod site_icon;
 pub mod sites;
+pub mod ssh_agent;
 pub mod store;
 pub mod sync;
 pub mod tags;

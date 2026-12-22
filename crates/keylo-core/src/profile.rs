@@ -110,6 +110,8 @@ pub enum Integration {
     App,
     /// A `keylo shell` sandbox.
     Sandbox,
+    /// Keylo's SSH agent: `ssh` and `git` signing with your SSH keys.
+    SshAgent,
 }
 
 impl Integration {
@@ -119,12 +121,14 @@ impl Integration {
             Integration::Agent => "agents",
             Integration::App => "apps",
             Integration::Sandbox => "sandboxes",
+            Integration::SshAgent => "the SSH agent",
         }
     }
 
     fn allowed(self, usage: Usage) -> bool {
         match self {
-            Integration::CommandLine => usage.allows_command_line(),
+            // The SSH agent is a developer tool, like the keylo command.
+            Integration::CommandLine | Integration::SshAgent => usage.allows_command_line(),
             _ => usage.allows_agents(),
         }
     }

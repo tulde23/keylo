@@ -67,6 +67,9 @@ pub struct KeyloConfig {
     /// the built-in defaults: Identity, Credit card and Bank account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_only_types: Option<Vec<String>>,
+    /// The SSH agent: on or off, and which keys it offers (see [`crate::ssh_agent`]).
+    #[serde(default, skip_serializing_if = "crate::ssh_agent::SshAgentConfig::is_default")]
+    pub ssh_agent: crate::ssh_agent::SshAgentConfig,
     /// Per-provider settings, e.g. { "1password": { "vault": "Private" } }.
     #[serde(default)]
     pub providers: BTreeMap<String, BTreeMap<String, String>>,

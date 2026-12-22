@@ -156,7 +156,9 @@ you started**. That's a ceiling for every local secrets manager, and Keylo is bu
   AI agents can't run in yet. Without it, its network limit relies on the program honoring the
   proxy, and a program started through Task Scheduler, WMI or COM runs outside it. On a computer with sync,
   malware could use this device's keys to approve or remove a device. With **basic** policy signing,
-  malware aimed at Keylo could re-sign policy.
+  malware aimed at Keylo could re-sign policy. Once you approve a program for an SSH key in the
+  [SSH agent](/docs/ssh-agent/), that program can sign with the key until the approval ends, and so
+  can a server you forward the agent to.
 - **Harden:** `hello = always` or a short session; command rules on every secret an agent can reach;
   scoped, expiring keys; `keylo shell`; presence-level policy signing; a master passphrase so a locked
   vault is closed.

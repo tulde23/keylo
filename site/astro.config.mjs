@@ -77,6 +77,7 @@ export default defineConfig({
             'docs/security-profile',
             { slug: 'docs/mobile-app', label: 'The mobile app' },
             'docs/browser-extension',
+            'docs/ssh-agent',
             'docs/sync',
             'docs/organize',
             'docs/one-time-codes',

@@ -1680,6 +1680,7 @@ body.dragging-secrets .folder-rail .frow:not(.drop-over) { outline: 1px dashed c
 .hl-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
   background: var(--row-hover); color: var(--muted); }
 .hl-pill.on { background: color-mix(in srgb, var(--hl-ok) 16%, transparent); color: var(--hl-ok); }
+.hl-pill.warn { background: color-mix(in srgb, var(--hl-warn) 16%, transparent); color: var(--hl-warn); }
 .hl-step { padding: 16px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 4%, var(--surface)); border: 1px solid var(--border); margin-bottom: 12px; }
 .hl-step-title { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 12px; }
 .hl-num { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 12px; letter-spacing: 0; }
@@ -3399,3 +3400,8 @@ button.tag-chip-label:hover { text-decoration: underline; }
   .print-big { font-size: 16pt; }
   .print-note { margin-top: 12pt; }
 }
+
+/* Settings → SSH agent */
+.ssh-warn { color: #c58a1a; flex: none; }
+.ssh-working { color: var(--accent); flex: none; margin-right: 6px; }
+.ssh-config-lines { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; background: var(--bg-subtle, color-mix(in srgb, var(--text) 5%, transparent)); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

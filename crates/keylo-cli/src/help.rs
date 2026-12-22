@@ -143,6 +143,13 @@ const SECTIONS: &[Section] = &[
         ],
     },
     Section {
+        title: "SSH AGENT",
+        entries: &[
+            e("ssh-agent", "[status]", "Where Keylo's SSH agent listens, and whether it's answering. Turn it on in the app: Settings > SSH agent"),
+            e("ssh-agent relay", "", "Pass one connection between stdin/stdout and the agent. WSL uses it, through socat, to reach the agent on Windows"),
+        ],
+    },
+    Section {
         title: "HEADLESS / SSH",
         entries: &[
             e("headless", "[status]", "Secrets chosen for headless/SSH use, and whether each is current"),

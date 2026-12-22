@@ -37,8 +37,11 @@ export interface Entry {
   /** The program that asked: the first process in the chain, without its pid. */
   program: string;
   verb: string;
-  /** Changes of the same kind to the same thing, by the same one, within a minute, shown as one row. */
+  /** Changes of the same kind to the same thing, by the same one, within a minute, shown as one row;
+   *  or SSH signatures by one program with one key, a few minutes apart at most (a build's). */
   times?: number;
+  /** For a merged row: when its oldest entry was. */
+  burstStart?: number;
 }
 
 /**
@@ -47,15 +50,20 @@ export interface Entry {
  */
 export function mergeBursts(entries: Entry[]): Entry[] {
   const out: Entry[] = [];
+  // A build signs over SSH dozens of times: one row for the run, at its newest time.
+  const signatures = (a: Entry, b: Entry) => a.row.operation === "ssh" && b.row.operation === "ssh" && a.row.via === b.row.via
+    && a.row.secrets.join("\n") === b.row.secrets.join("\n");
   const same = (a: Entry, b: Entry) => a.change && b.change && a.row.operation === b.row.operation && a.actor === b.actor
     && a.row.secrets.join("\n") === b.row.secrets.join("\n") && a.row.folders.join("\n") === b.row.folders.join("\n")
     && a.row.count == null && b.row.count == null;
   for (const e of entries) {
     const last = out[out.length - 1];
     // Within a minute of the burst's newest row (they come newest first).
-    if (last && same(last, e) && Math.abs(last.t - e.t) <= 60_000) {
+    if (last && signatures(last, e) && Math.abs((last.burstStart ?? last.t) - e.t) <= 5 * 60_000) {
+      out[out.length - 1] = { ...last, times: (last.times ?? 1) + 1, burstStart: e.t };
+    } else if (last && same(last, e) && Math.abs(last.t - e.t) <= 60_000) {
       const fields = [...new Set([...last.row.fields, ...e.row.fields])];
-      out[out.length - 1] = { ...last, times: (last.times ?? 1) + 1, row: { ...last.row, fields } };
+      out[out.length - 1] = { ...last, times: (last.times ?? 1) + 1, burstStart: e.t, row: { ...last.row, fields } };
     } else out.push(e);
   }
   return out;
@@ -72,6 +80,7 @@ const VERBS: Record<string, string> = {
   "folder-policy": "Changed the rules of folder", "key-create": "Created access key", "key-update": "Changed access key",
   "key-grant": "Granted access key", "key-revoke": "Revoked access key", settings: "Changed settings", types: "Changed types",
   "app-add": "Added app", "app-update": "Changed app", "app-remove": "Removed app", "app-shortcuts": "Pointed shortcuts back at Keylo for", launch: "Started",
+  ssh: "Signed with SSH key", "refused ssh": "Refused an SSH signature with", "ssh-agent": "Changed the SSH agent",
   "headless-add": "Added to the headless set", "headless-remove": "Removed from the headless set", "headless-target": "Headless vault moved to",
 };
 
@@ -481,7 +490,9 @@ function Row({ e, actions, onSecret, onActor, showDate }: { e: Entry; actions: A
           ))}
           {more > 0 && <span className="muted small-text">+{more} more</span>}
           {e.change && e.row.fields.length > 0 && <span className="muted small-text">({e.row.fields.slice(0, 4).join(", ")}{e.row.fields.length > 4 ? "…" : ""})</span>}
-          {e.times && <span className="muted small-text">· {e.times} changes in a minute</span>}
+          {e.times && <span className="muted small-text">· {e.row.operation === "ssh"
+            ? `${e.times} signatures since ${new Date(e.burstStart ?? e.t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+            : `${e.times} changes in a minute`}</span>}
         </span>
         <span className="activity-program muted small-text" title={(e.row.processes?.length ? e.row.processes.map((p) => p.name) : e.row.chain).join(" ← ")}>
           {key === "revoked" && <span className="activity-revoked" title="This key has since been revoked">revoked</span>}
@@ -491,7 +502,11 @@ function Row({ e, actions, onSecret, onActor, showDate }: { e: Entry; actions: A
       </button>
       {open && (
         <dl className="activity-detail small-text">
-          <dt>When</dt><dd>{d.toLocaleString([], { dateStyle: "full", timeStyle: "medium" })}</dd>
+          <dt>{e.times ? "Latest" : "When"}</dt><dd>{d.toLocaleString([], { dateStyle: "full", timeStyle: "medium" })}</dd>
+          {e.times && (
+            <><dt>{e.row.operation === "ssh" ? "Signatures" : "Changes"}</dt>
+            <dd>{e.times}, the first at {new Date(e.burstStart ?? e.t).toLocaleTimeString([], { timeStyle: "medium" })}</dd></>
+          )}
           <dt>Device</dt><dd>{e.row.device ? `${e.row.device.name}${e.row.device.removed ? " (removed from sync; its entries stay)" : ""}` : "This device"}</dd>
           <dt>{e.change ? "By" : e.row.operation.startsWith("refused") ? "Why" : "Allowed by"}</dt><dd>{e.row.via}{e.row.key ? ` (key '${e.row.key}')` : ""}</dd>
           {e.change && e.row.count != null && (

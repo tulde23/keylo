@@ -40,6 +40,11 @@ keepass = { version = "0.18", default-features = false, features = ["save_kdbx4"
 # Website and pasted icons (site_icon.rs): decoded here, in memory-safe Rust, and redrawn as a fresh
 # PNG, so the web view never decodes a picture a website sent.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "ico"] }
+# The SSH agent (ssh_agent/): ssh-key reads OpenSSH private keys and decrypts them with their
+# passphrase; signing is done with aws-lc-rs (above), so the `rsa` crate isn't needed. num-bigint
+# builds an RSA key's CRT parts (d mod p-1, d mod q-1), which OpenSSH's format doesn't store.
+ssh-key = { version = "0.6", default-features = false, features = ["alloc", "std", "ecdsa", "encryption"] }
+num-bigint = "0.4"
 
 # The Landlock fallback for `keylo shell` (sandbox_landlock.rs) when bubblewrap isn't installed.
 [target.'cfg(target_os = "linux")'.dependencies]

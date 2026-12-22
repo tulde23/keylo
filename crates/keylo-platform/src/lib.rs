@@ -10,6 +10,8 @@ pub mod apps;
 pub mod processes;
 /// The channel between `keylo` and the Keylo app, for runs of apps the app started.
 pub mod desktop_link;
+/// Where Keylo's SSH agent listens: a named pipe on Windows, a Unix socket elsewhere.
+pub mod ssh_agent;
 /// Programs' own icons, for the Apps page.
 pub mod app_icons;
 // The SQLite vault: Windows, macOS and phones always, Linux for the desktop-keyring store (the
