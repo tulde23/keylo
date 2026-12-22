@@ -13,6 +13,7 @@ mod mfa_cmd;
 mod policy_cmd;
 mod proxy;
 mod runner;
+mod ssh_agent_cmd;
 mod sync_cmd;
 mod tag_cmd;
 mod taint;
@@ -253,6 +254,10 @@ fn run(argv: &[String]) -> CliResult<i32> {
         println!("Email:             {}", keylo_core::feedback::SUPPORT_EMAIL);
         println!("\nThe links fill in your Keylo version and system, nothing else. Never paste a secret's value.");
         return Ok(0);
+    }
+    // The SSH agent runs in the Keylo app; its relay and status read no secrets (the agent asks you).
+    if command == "ssh-agent" {
+        return ssh_agent_cmd::ssh_agent_cmd(&args);
     }
     // Registering the browser extension's host reads no secrets either.
     if matches!(command.as_str(), "browser" | "browsers") {

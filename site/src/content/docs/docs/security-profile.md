@@ -29,6 +29,7 @@ used Keylo, a card on the start page offers a profile once. Nothing changes unti
 | Activity kept | 90 days | 90 days | 1 year | Forever |
 | Shortcuts start apps | Without asking | After asking | After asking | After asking |
 | [Remember an approval for a program](/docs/fewer-prompts/#remember-an-approval-for-a-program) | Off | Off | Off | Off |
+| [SSH agent](/docs/ssh-agent/#when-keylo-asks): an approval lasts | Until Keylo locks | The session | The session | One signature |
 | New access keys: agent changes (POST, PUT…) | Allowed | Allowed | Ask each time | Ask each time |
 | New access keys expire | Never | Never | After 90 days | After 30 days |
 | "Always allow" in approvals | Shown | Shown | Shown | Hidden |
@@ -80,7 +81,8 @@ On the same page, choose what Keylo is for:
 
 - **Passwords and logins:** websites, cards, notes and codes. The keylo command, agents and apps
   can't use your secrets.
-- **Passwords plus developer keys:** adds API keys, the keylo command and links to other vaults.
+- **Passwords plus developer keys:** adds API keys, the keylo command, the [SSH agent](/docs/ssh-agent/)
+  and links to other vaults.
   Agents and apps still can't.
 - **All of it, including AI agents:** everything Keylo does. This is the default.
 
@@ -92,7 +94,7 @@ to change it. Each refusal is listed in **Activity**. A few commands always work
 The browser extension and your phone's autofill work with every choice.
 
 Keylo also hides the pages you left out: **Agents** and **Apps** at the top, and in Settings,
-**Access keys**, **Vault providers**, **Headless access** and **Command line**.
+**Access keys**, **Vault providers**, **SSH agent**, **Headless access** and **Command line**.
 
 ## On your phone
 

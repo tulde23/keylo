@@ -564,6 +564,22 @@ keylo browser disconnect [BROWSER...]
 
 Remove it from browsers (default: all). Unlink a browser in the app: Settings > Browser.
 
+## SSH agent
+
+Guide: [SSH agent](/docs/ssh-agent/).
+
+### `keylo ssh-agent`
+
+```
+keylo ssh-agent [status]
+```
+
+Where Keylo's SSH agent listens, and whether it's answering. Turn it on in the app: Settings > SSH agent.
+
+### `keylo ssh-agent relay`
+
+Pass one connection between stdin/stdout and the agent. WSL uses it, through socat, to reach the agent on Windows.
+
 ## Headless and SSH
 
 Guide: [Servers, WSL and containers](/docs/servers-and-containers/).

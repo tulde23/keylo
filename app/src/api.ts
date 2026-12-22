@@ -970,6 +970,44 @@ export interface BrowserStatus {
   elsewhere: string | null;
 }
 
+/** Settings → SSH agent: one SSH key secret and whether the agent offers it. */
+export interface SshKeyStatus {
+  name: string;
+  offer: "always" | "never";
+  /** "ready", or "no public key" (Keylo can fill it in from the private key). */
+  state: string;
+  /** "ED25519 SHA256:…", when the public key is known. */
+  fingerprint?: string;
+}
+
+/** A WSL distribution, for the SSH agent's relay. */
+export interface SshWslDistro {
+  name: string;
+  setUp: boolean;
+  hasSocat: boolean;
+}
+
+/** Keylo's SSH agent: whether it's on and listening, its keys, and what's set up around it. */
+export interface SshAgentStatus {
+  enabled: boolean;
+  listening: boolean;
+  address: string;
+  problem: string | null;
+  keys: SshKeyStatus[];
+  /** Windows: the OpenSSH Authentication Agent service. */
+  service: "missing" | "disabled" | "stopped" | "running" | null;
+  /** Windows: Git's core.sshCommand ("" = Git's own ssh). */
+  gitSsh: string | null;
+  /** macOS and Linux: whether ~/.ssh/config points at Keylo's agent. */
+  sshConfig: "set" | "missing" | "other" | null;
+  sshConfigLines: string | null;
+  wsl: SshWslDistro[];
+  /** Windows: how Windows' agent service was before Keylo turned it off ("Automatic, running"), when Restore can put it back. */
+  serviceBefore: string | null;
+  /** Windows: Git's core.sshCommand before Keylo set it ("" = not set), when Restore can put it back. */
+  gitSshBefore: string | null;
+}
+
 /** A browser profile linked to Keylo. */
 export interface BrowserLink {
   id: string;
@@ -1328,6 +1366,26 @@ export const api = {
   paperSheet: (names: string[]) => invoke<PaperSheet>("paper_sheet", { names }),
   /** The system print dialog for this window (it has Save as PDF). */
   printPage: () => invoke<void>("print_page"),
+  sshAgentStatus: () => invoke<SshAgentStatus>("ssh_agent_status"),
+  /** Asks for Windows Hello / Touch ID. */
+  sshAgentSetEnabled: (enabled: boolean) => invoke<SshAgentStatus>("ssh_agent_set_enabled", { enabled }),
+  sshAgentSetOffer: (name: string, offer: "always" | "never") => invoke<SshAgentStatus>("ssh_agent_set_offer", { name, offer }),
+  /** Fills in missing public keys from the private keys; returns the keys it couldn't read, with why. */
+  sshAgentFillPublicKeys: () => invoke<[SshAgentStatus, [string, string][]]>("ssh_agent_fill_public_keys"),
+  sshAgentSetupSshConfig: () => invoke<SshAgentStatus>("ssh_agent_setup_ssh_config"),
+  /** Windows asks for an administrator's approval. */
+  sshAgentFixService: () => invoke<SshAgentStatus>("ssh_agent_fix_service"),
+  sshAgentSetupGit: () => invoke<SshAgentStatus>("ssh_agent_setup_git"),
+  /** Turns Keylo's agent off and puts Windows' service back as it was; Windows asks for an administrator. */
+  sshAgentRestoreService: () => invoke<SshAgentStatus>("ssh_agent_restore_service"),
+  sshAgentRestoreGit: () => invoke<SshAgentStatus>("ssh_agent_restore_git"),
+  /** Takes Keylo's lines back out of a WSL distribution's shell profile and stops the relay. */
+  sshAgentRestoreWsl: (distro: string) => invoke<SshAgentStatus>("ssh_agent_restore_wsl", { distro }),
+  /** Installs socat in a WSL distribution, as root through wsl.exe. Can take a minute. */
+  sshAgentWslInstallSocat: (distro: string) => invoke<SshAgentStatus>("ssh_agent_wsl_install_socat", { distro }),
+  /** Opens a new terminal in a WSL distribution. */
+  sshAgentOpenWsl: (distro: string) => invoke<void>("ssh_agent_open_wsl", { distro }),
+  sshAgentSetupWsl: (distro: string) => invoke<SshAgentStatus>("ssh_agent_setup_wsl", { distro }),
   browserStatus: () => invoke<BrowserStatus[]>("browser_status"),
   browserConnect: (id: string) => invoke<BrowserStatus[]>("browser_connect", { id }),
   browserDisconnect: (id: string) => invoke<BrowserStatus[]>("browser_disconnect", { id }),

@@ -253,6 +253,8 @@ pub fn lock_now(state: &AppState) {
     *state.headless_pass.lock().unwrap() = None;
     // Files chosen in the editor but not saved are dropped (their bytes wiped).
     crate::files::clear();
+    // SSH approvals end: the next signature asks again.
+    crate::ssh_agent::on_lock();
 }
 
 /// Whether the vault is protected by a master passphrase (for Settings → Security).

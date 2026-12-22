@@ -43,7 +43,7 @@ agents whose key covers the secret can see them. Don't put a secret in a non-sec
 | JWT | **token**, **refresh_token**, issuer, audience, expires, endpoint |
 | Password | **password**, url |
 | Database | engine, host, port, database, username, **password**, **connection_string** |
-| SSH key | username, **private_key**, **passphrase**, host, public_key |
+| SSH key | username, **private_key**, **passphrase**, host, public_key. Keylo can be your [SSH agent](/docs/ssh-agent/) |
 | Secure note | **note** |
 | Server | url, username, **password**, admin_url |
 | Email account | email, **password**, imap_server, imap_port, smtp_server, smtp_port |

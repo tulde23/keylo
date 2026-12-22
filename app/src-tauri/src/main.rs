@@ -20,6 +20,7 @@ mod processes;
 mod recovery;
 mod sandboxes;
 mod security;
+mod ssh_agent;
 mod sync;
 mod transfer;
 mod updates;
@@ -277,6 +278,19 @@ fn main() {
             updates::open_legal,
             updates::open_feedback,
             browser::browser_status,
+            ssh_agent::ssh_agent_status,
+            ssh_agent::ssh_agent_set_enabled,
+            ssh_agent::ssh_agent_set_offer,
+            ssh_agent::ssh_agent_fill_public_keys,
+            ssh_agent::ssh_agent_setup_ssh_config,
+            ssh_agent::ssh_agent_fix_service,
+            ssh_agent::ssh_agent_setup_git,
+            ssh_agent::ssh_agent_restore_service,
+            ssh_agent::ssh_agent_restore_git,
+            ssh_agent::ssh_agent_setup_wsl,
+            ssh_agent::ssh_agent_restore_wsl,
+            ssh_agent::ssh_agent_wsl_install_socat,
+            ssh_agent::ssh_agent_open_wsl,
             browser::browser_connect,
             browser::browser_disconnect,
             browser::browser_links,
@@ -418,6 +432,8 @@ fn main() {
                 // extension's requests come the same way.
                 browser::start(app.handle().clone());
                 desktop_runs::start(app.handle().clone());
+                // Keylo's SSH agent, when it's turned on in Settings.
+                ssh_agent::start(app.handle().clone());
                 watch_data_files(app.handle().clone());
                 updates::remove_old_programs();
                 sync::watch(app.handle().clone());

@@ -495,6 +495,25 @@ d.box(10, 196, 300, 92, 'Linking, once per browser', sub=('the extension and Key
 add('browser-extension.md', 'username and password back to fill the form.', d,
     'The page never talks to Keylo. The Keylo app decides what goes out, one fill at a time.')
 
+# ssh-agent.md: the path of a signature
+d = D('ssh-agent-path', 300, "ssh or git asks the agent in the Keylo app for its keys and gets the public keys you offer. It then asks for a signature. Keylo names the program from the connection, asks you with Windows Hello or Touch ID the first time, signs inside Keylo, logs the use, and sends back only the signature. The server checks the signature. The private key never leaves the vault.")
+d.box(20, 44, 150, 64, 'ssh or git', sub=('a terminal, VS Code', 'or WSL'), kind='node', fs=13, subfs=11.5)
+d.zone(220, 10, 590, 190, 'Keylo app')
+d.box(240, 44, 160, 64, 'SSH agent', sub=('lists the keys', 'you offer'), kind='keylo', fs=13, subfs=11.5)
+d.box(428, 44, 190, 64, 'Which program?', sub=('approved for this key?', 'if not: Hello or Touch ID'), kind='check', fs=13, subfs=11.5)
+d.box(646, 44, 150, 64, 'Signs', sub=('with the key in', 'your vault'), kind='keylo', fs=13, subfs=11.5)
+d.box(428, 132, 190, 52, 'Activity', sub=('program, key, time',), kind='check', fs=13, subfs=11.5)
+d.arrow([(172, 64), (236, 64)], at=(204, 40), label='asks')
+d.arrow([(402, 76), (424, 76)])
+d.arrow([(620, 76), (642, 76)])
+d.arrow([(720, 110), (720, 158), (622, 158)], col='faint')
+d.arrow([(236, 92), (172, 92)], col='faint', at=(204, 128), lines=['the', 'signature'])
+d.box(20, 216, 150, 60, 'The server', sub=('checks the signature',), kind='node', fs=13, subfs=11.5)
+d.arrow([(95, 110), (95, 212)])
+d.text(240, 236, 'The private key never leaves the vault, not even to ssh.', fs=12.5, col=C['muted'])
+d.text(240, 258, 'Another key or another program asks again; locking Keylo ends every approval.', fs=12.5, col=C['muted'])
+add('ssh-agent.md', 'even to `ssh`.', d, 'Only the signature leaves Keylo.')
+
 # desktop-app.md: deleting a folder but keeping what's inside
 d = D('folder-keep', 250, "Deleting the folder Work/AWS and keeping what's inside. Before: Work holds AWS, which holds prod-key and the subfolder Staging with staging-key. After: prod-key is directly in Work, and Staging, with staging-key still in it, is now Work/Staging.")
 d.text(20, 28, 'Before', fs=13, col=C['ink'], bold=True)

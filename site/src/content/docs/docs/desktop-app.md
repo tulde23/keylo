@@ -346,6 +346,7 @@ Settings' sections are grouped under **You**, **Data**, **Connections** and **He
 | Secret types | Your own types, icons and colors for built-in ones, and which types are [app only](/docs/app-only/) |
 | Vault providers | Connect another vault (1Password, Bitwarden, AWS, Azure, Google Cloud, HashiCorp Vault, Doppler), and set up AWS or Doppler environments |
 | Sync | [Sync your devices](/docs/sync/), and **Keep activity on this device** (don't [share it with your other devices](/docs/sync/#shared-activity)) |
+| SSH agent | Use the SSH keys in your vault for `ssh` and `git`: turn the agent on, choose which keys it offers, and set up Windows, Git, WSL or your SSH config. See [SSH agent](/docs/ssh-agent/) |
 | Headless access | Secrets and folders you publish for servers, WSL, containers and SSH sessions. See [Servers, WSL and containers](/docs/servers-and-containers/) |
 | Command line (macOS) | Whether the `keylo` command is on your PATH, and **Install the keylo command** or **Remove**. See [Install](/docs/install/#macos) |
 | Backup & import | Backups, a printed paper copy of your most important passwords, and importing or exporting passwords |
