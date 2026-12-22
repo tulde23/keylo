@@ -95,18 +95,31 @@ public class KeyloAutofillModule: Module {
     }
 
     /// Whether another app handed Keylo logins to bring in (the person picked Keylo in its export sheet).
-    Function("hasPendingImport") { KeyloExchangeSubscriber.pendingToken != nil }
+    Function("hasPendingImport") { () -> Bool in
+      let waiting = KeyloExchangeSubscriber.pendingToken != nil
+      if waiting { KeyloExchangeSubscriber.log.notice("credential exchange: Import asked, a token is waiting") }
+      return waiting
+    }
 
     /// The logins another app handed Keylo, as CXF JSON (once: the token is used up). Null with none.
     AsyncFunction("importFromApp") { () async throws -> String? in
-      guard #available(iOS 26.0, *), let token = KeyloExchangeSubscriber.pendingToken else { return nil }
+      let log = KeyloExchangeSubscriber.log
+      guard #available(iOS 26.0, *), let token = KeyloExchangeSubscriber.pendingToken else {
+        log.notice("credential exchange: Import found no token")
+        return nil
+      }
       KeyloExchangeSubscriber.pendingToken = nil
       do {
         let data = try await ASCredentialImportManager().importCredentials(token: token)
+        let accounts = data.accounts.count
+        let items = data.accounts.reduce(0) { $0 + $1.items.count }
+        log.notice("credential exchange: received \(accounts, privacy: .public) accounts, \(items, privacy: .public) items")
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
         return String(data: try encoder.encode(data), encoding: .utf8)
       } catch {
+        let e = error as NSError
+        log.error("credential exchange: import failed: \(e.domain, privacy: .public) \(e.code, privacy: .public)")
         if KeyloAutofillModule.canceled(error) { return nil }
         throw error
       }
