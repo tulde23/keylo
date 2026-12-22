@@ -58,9 +58,15 @@ const keylo = (() => {
   function newCode() {
     const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
     const digits = "23456789";
-    const r = crypto.getRandomValues(new Uint8Array(6));
-    const pick = (set, i) => set[r[i] % set.length];
-    return `${pick(letters, 0)}${pick(letters, 1)}${pick(letters, 2)}-${pick(digits, 3)}${pick(digits, 4)}${pick(digits, 5)}`;
+    // Rejection sampling: a byte at or above the largest multiple of the set's size is drawn again,
+    // so every character is equally likely.
+    const pick = (set) => {
+      const limit = 256 - (256 % set.length);
+      const b = new Uint8Array(1);
+      do crypto.getRandomValues(b); while (b[0] >= limit);
+      return set[b[0] % set.length];
+    };
+    return `${pick(letters)}${pick(letters)}${pick(letters)}-${pick(digits)}${pick(digits)}${pick(digits)}`;
   }
 
   /**

@@ -57,7 +57,7 @@ const COMMAND_GUIDES = { shell: ['the Keylo shell guide', '/docs/keylo-shell/'] 
 // Command names, so "keylo get" in a description becomes code but "keylo with browsers" doesn't.
 const words = new Set();
 for (const s of sections) for (const e of s.entries) for (const c of e.cmd.split(/[|\s]+/)) if (c) words.add(c);
-const cmdWords = [...words].sort((a, b) => b.length - a.length).map((w) => w.replace(/[-]/g, '\\-')).join('|');
+const cmdWords = [...words].sort((a, b) => b.length - a.length).map((w) => w.replace(/[\\^$.*+?()[\]{}|-]/g, '\\$&')).join('|');
 
 // Code spans in a description: --flags (with a CAPS placeholder after them), 'quoted' examples,
 // keylo commands, the MCP tool names and name:field / name@env references. Markdown's smart

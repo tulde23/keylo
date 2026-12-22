@@ -1121,9 +1121,12 @@ function OtpRow({ name, field, label, run, copied, onCopy, autoRefresh }: {
   );
 }
 
-/** A shell-safe argument: quoted only when it has spaces (the same rule in every shell here). */
+/**
+ * A shell-safe argument: quoted only when it has spaces (the same rule in every shell here).
+ * Backslashes are doubled only before a quote or the closing quote, so a trailing one can't escape it.
+ */
 function arg(v: string) {
-  return /[\s"]/.test(v) ? `"${v.replace(/"/g, '\\"')}"` : v;
+  return /[\s"]/.test(v) ? `"${v.replace(/(\\*)("|$)/g, (_, slashes: string, q: string) => slashes + slashes + (q ? '\\"' : ""))}"` : v;
 }
 
 /** Types whose value is a password someone types, not a token a tool reads. */
