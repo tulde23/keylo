@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { AlertTriangle, CheckCircle2, KeyRound, KeySquare, Loader2, Plus, SquareTerminal, Terminal, Undo2, Wrench } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, KeyRound, KeySquare, Loader2, Plus, SquareTerminal, Terminal, Undo2, Wrench } from "lucide-react";
 import { api, type SshAgentStatus, type SshKeyStatus, type SshOffer, type SshWslDistro } from "../api";
 import { NewSshKeyDialog, OfferSelect, SSH_KEY_CHANGED } from "./SshKeyParts";
 import type { Run } from "../App";
@@ -102,6 +102,16 @@ export default function SshAgentSection({ run, verifierName, onOpenKey }: { run:
         </label>
         {status.enabled && status.problem && (
           <div className="critical-note"><AlertTriangle size={16} /> {status.problem}</div>
+        )}
+        {status.enabled && status.listening && (
+          // Where programs reach it: the socket for SSH_AUTH_SOCK (macOS, Linux), or Windows' pipe.
+          <div className="about-folder">
+            <Terminal size={16} aria-hidden />
+            <span className="muted small-text">{status.address.startsWith("\\\\.\\pipe\\") ? "Pipe" : "Socket"}</span>
+            <code className="about-folder-path">{status.address}</code>
+            <button className="icon-button small" title="Copy" aria-label="Copy the agent's address"
+              onClick={async () => { await navigator.clipboard.writeText(status.address); toast("Copied."); }}><Copy size={14} /></button>
+          </div>
         )}
       </section>
 
