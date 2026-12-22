@@ -283,7 +283,9 @@ function Shell() {
   }, []);
 
   // ⌘, (Ctrl+, on Windows and Linux) opens Settings, as on a Mac. It leaves Settings open when it
-  // already is, and does nothing while the vault is locked, recovering or still loading.
+  // already is, and does nothing while the vault is locked, recovering or still loading, or while a
+  // dialog or drawer is open (the editor, the new vault key), so nothing open loses its work.
+  const overlayOpen = () => !!document.querySelector(".drawer-backdrop, .modal-backdrop");
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== "," || e.shiftKey || e.altKey || e.repeat) return;
@@ -291,7 +293,7 @@ function Shell() {
       const ctrl = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       if (!ctrl || !canOpenSettings) return;
       e.preventDefault();
-      if (view === "settings") return;
+      if (view === "settings" || overlayOpen()) return;
       setPaletteOpen(false);
       openSettings("profile");
     };
@@ -302,7 +304,7 @@ function Shell() {
   // The macOS menu's Settings… item (⌘,) asks for the same screen.
   useEffect(() => {
     const stop = listen("keylo://open-settings", () => {
-      if (!canOpenSettings || view === "settings") return;
+      if (!canOpenSettings || view === "settings" || overlayOpen()) return;
       setPaletteOpen(false);
       openSettings("profile");
     });
