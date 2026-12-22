@@ -54,3 +54,7 @@ reason = "domutils 3.2.2 (removeSubsets() on many deeply nested or wide nodes us
 [[IgnoredVulns]]
 id = "GHSA-5pwf-qwq7-cwxj"
 reason = "domutils 3.2.2 (findOne(), existsOne() and getElementById() overflow the stack on deep nesting) is only reached through react-native-svg's css-select, and the phone app parses one SVG with it: Keylo's own built-in logo. No outside document reaches it. The fix needs css-select 7 (domutils 4), which react-native-svg doesn't support yet; it goes in the next dependency update."
+
+[[IgnoredVulns]]
+id = "GHSA-67qx-9g9r-35qr"
+reason = "domutils 3.2.2 (nested feed items multiply media objects in getFeed()) is only reached through react-native-svg's css-select, which never parses feeds, and the phone app parses one SVG with it: Keylo's own built-in logo. The fix needs css-select 7 (domutils 4), which react-native-svg doesn't support yet; it goes in the next dependency update."

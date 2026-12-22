@@ -205,7 +205,11 @@ impl Backend for AppBackend {
         // Which server, and whether this key may sign in to it: before anyone is asked.
         let checked = agent::hosts::check(&id.hosts, &r.purpose, &r.destination, &self.known_hosts(), &agent::hosts::resolve);
         let target = match (&r.purpose, &checked) {
-            (Purpose::Sshsig { namespace }, _) => Some(format!("to sign for {namespace}")),
+            (Purpose::Sshsig { namespace }, _) => Some(match namespace.as_str() {
+                "git" => "to sign a Git commit".to_string(),
+                "file" => "to sign a file".to_string(),
+                other => format!("to sign for {other}"),
+            }),
             (_, Ok(Some(host))) => Some(format!("to sign in to {host}")),
             _ => None,
         };
@@ -264,9 +268,10 @@ fn approve(b: &AppBackend, key: &str, target: Option<&str>) -> Result<(), String
     // window forward first: otherwise the prompt can open behind that app (or not at all, with Keylo
     // minimized) and nothing says it's waiting. Keylo's window then says what's asking, too.
     let window = show_window(app).ok_or("Keylo's window isn't open.")?;
+    // Read as an action, after "Keylo:" on Windows and after "Keylo is trying to" in Touch ID's prompt.
     let message = match target {
-        Some(t) => format!("{} wants to use your SSH key \"{}\" {}", b.label, key, t),
-        None => format!("{} wants to use your SSH key \"{}\"", b.label, key),
+        Some(t) => format!("Keylo: allow {} to use your SSH key \"{}\" {}", b.label, key, t),
+        None => format!("Keylo: allow {} to use your SSH key \"{}\"", b.label, key),
     };
     // The prompt runs on its own thread, so nobody answering doesn't hold this connection forever.
     let (tx, rx) = std::sync::mpsc::channel();

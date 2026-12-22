@@ -470,10 +470,15 @@ impl Approvals {
     }
 }
 
-/// Programs that only carry a request for another: ssh and its tools, and shells.
+/// Programs that only carry a request for another: ssh and its tools, shells, and what a terminal
+/// starts them through (macOS's Terminal opens each window with `login`; tmux and screen hold
+/// sessions).
 fn carrier(name: &str) -> bool {
     let n = name.strip_suffix(".exe").or_else(|| name.strip_suffix(".EXE")).unwrap_or(name);
-    matches!(n.to_ascii_lowercase().as_str(), "ssh" | "scp" | "sftp" | "ssh-keygen" | "sh" | "bash" | "zsh" | "cmd" | "powershell" | "pwsh")
+    matches!(
+        n.to_ascii_lowercase().as_str(),
+        "ssh" | "scp" | "sftp" | "ssh-keygen" | "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "csh" | "tcsh" | "nu" | "login" | "tmux" | "screen" | "cmd" | "powershell" | "pwsh"
+    )
 }
 
 /// The program behind a request: the first in the chain that isn't ssh or a shell (Fluxon, not the
@@ -696,6 +701,10 @@ mod tests {
         let p = |name: &str| crate::caller::ProcessInfo { name: name.into(), pid: 1, path: None, script: None };
         assert_eq!(program_label(&[p("ssh.exe"), p("git.exe"), p("Code.exe"), p("explorer.exe")]), "VS Code (git)");
         assert_eq!(program_label(&[p("ssh"), p("zsh"), p("iTerm2")]), "iTerm");
+        // macOS's Terminal starts each window through login: that's not who asked.
+        assert_eq!(program_label(&[p("ssh-keygen"), p("zsh"), p("login"), p("Terminal")]), "Terminal");
+        assert_eq!(program_label(&[p("git"), p("zsh"), p("login"), p("Terminal")]), "Terminal (git)");
+        assert_eq!(program_label(&[p("ssh"), p("bash"), p("tmux")]), "ssh");
         assert_eq!(program_label(&[p("ssh"), p("bash")]), "ssh");
         assert_eq!(program_label(&[]), "An unknown program");
     }
