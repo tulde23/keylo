@@ -242,7 +242,8 @@ export default function ImportScreen() {
           </Group>
         ) : iosExchange ? (
           <Group title="FROM AN APP">
-            <Row first icon="import" label="Open your other password manager and choose Export, then pick Keylo."
+            {/* Only a how-to: on iOS the other app starts it, so nothing here to tap. Not drawn like an action. */}
+            <Row first icon="info" iconColor={t.muted} label="Open your other password manager and choose Export, then pick Keylo."
               sub="Logins, passkeys, one-time codes and notes come straight across, with no file in between." />
           </Group>
         ) : null}
