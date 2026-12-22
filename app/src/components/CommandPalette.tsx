@@ -88,7 +88,7 @@ export default function CommandPalette({ secrets, actions, verifier, onClose }: 
       { key: "lock", words: "lock", icon: <Lock size={16} />, title: "Lock Keylo now", sub: shortcut("L"), run: actions.lock },
       { key: "security", words: "security score passwords audit generator tools activity", icon: <ShieldCheck size={16} />, title: "Open Security", sub: "Your setup score and password checks", run: actions.security },
       { key: "activity", words: "activity audit log history uses", icon: <Activity size={16} />, title: "Open Activity", sub: "Every use, by you, the command line or an agent", run: actions.activity },
-      { key: "settings", words: "settings preferences keys access", icon: <Settings size={16} />, title: "Open Settings", run: actions.settings },
+      { key: "settings", words: "settings preferences keys access", icon: <Settings size={16} />, title: "Open Settings", sub: shortcut(","), run: actions.settings },
       { key: "apps", words: "apps launch start program sign in login password code shortcut trading", icon: <AppWindow size={16} />, title: "Go to Apps", sub: "Programs that sign in with your secrets", run: actions.showApps },
       { key: "agents", words: "agents ai connect claude desktop code cursor revoke keys sandboxes", icon: <Bot size={16} />, title: "Go to Agents", sub: "What each AI app may use", run: actions.showAgents },
       { key: "new-sandbox", words: "sandbox new start run agent claude shell", icon: <Box size={16} />, title: "New sandbox…", sub: "Run an agent with only the secrets you pick", run: () => actions.newSandbox() },

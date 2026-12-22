@@ -98,7 +98,7 @@ function Shell() {
   // The security profile and how you use Keylo: the footer chip, the setup wizard, and which pages show.
   const [profile, setProfile] = useState<SecurityProfile | null>(null);
   const usage = profile?.usage ?? "all";
-  const openSettings = (tab: "profile" | "general" | "about" | "sync" | "headless" | "icons") => { setSettingsTab(tab); setSettingsAsk((n) => n + 1); setView("settings"); setQuery(""); setSelected(null); };
+  const openSettings = useCallback((tab: "profile" | "general" | "about" | "sync" | "headless" | "icons") => { setSettingsTab(tab); setSettingsAsk((n) => n + 1); setView("settings"); setQuery(""); setSelected(null); }, []);
   const secretsNow = useRef(secrets);
   secretsNow.current = secrets;
   const typesNow = useRef(types);
@@ -124,6 +124,8 @@ function Shell() {
   // False from unlock until the first load finishes, so a slow vault (e.g. just after a reinstall)
   // shows a splash instead of flashing an empty "no secrets" screen.
   const [loaded, setLoaded] = useState(false);
+  // Settings only exists on the unlocked, loaded screen (not the lock, vault recovery or splash).
+  const canOpenSettings = !!status?.unlocked && !status?.vaultLocked && !status?.vaultProblem && loaded;
   // First run on an empty vault: the wizard. Someone already using Keylo: a card on the start page.
   const shouldSetUp = !profile || profile.setUp || setupClosed || !loaded ? null : secrets.length === 0 ? "wizard" : "card";
   // Once the wizard is open it stays until it's finished: its own steps save the profile (which
@@ -279,6 +281,35 @@ function Shell() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
+
+  // ⌘, (Ctrl+, on Windows and Linux) opens Settings, as on a Mac. It leaves Settings open when it
+  // already is, and does nothing while the vault is locked, recovering or still loading, or while a
+  // dialog or drawer is open (the editor, the new vault key), so nothing open loses its work.
+  const overlayOpen = () => !!document.querySelector(".drawer-backdrop, .modal-backdrop");
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "," || e.shiftKey || e.altKey || e.repeat) return;
+      const mac = /mac/i.test(navigator.platform || navigator.userAgent);
+      const ctrl = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (!ctrl || !canOpenSettings) return;
+      e.preventDefault();
+      if (view === "settings" || overlayOpen()) return;
+      setPaletteOpen(false);
+      openSettings("profile");
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [canOpenSettings, view, openSettings]);
+
+  // The macOS menu's Settings… item (⌘,) asks for the same screen.
+  useEffect(() => {
+    const stop = listen("keylo://open-settings", () => {
+      if (!canOpenSettings || view === "settings" || overlayOpen()) return;
+      setPaletteOpen(false);
+      openSettings("profile");
+    });
+    return () => { stop.then((f) => f()); };
+  }, [canOpenSettings, view, openSettings]);
 
   // F5 or Ctrl+R (⌘R) refreshes whatever is on screen: the list, the open page and the lock state.
   // Keylo picks up outside changes by itself (focus, file changes, sync); this is for when you want

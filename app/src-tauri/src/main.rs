@@ -92,6 +92,31 @@ fn main() {
             }
         }));
     }
+    // macOS's standard ⌘, for Settings: add the item to Tauri's default menu, after About. The rest
+    // of the menu (Quit, Edit, Window, Services) is kept as Tauri made it.
+    #[cfg(target_os = "macos")]
+    if !approving {
+        use tauri::menu::{Menu, MenuItem, MenuItemKind};
+        builder = builder
+            .menu(|app| {
+                let menu = Menu::default(app)?;
+                if let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next() {
+                    let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
+                    app_menu.insert(&settings, 1)?;
+                }
+                Ok(menu)
+            })
+            .on_menu_event(|app, event| {
+                if event.id() == "settings" {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.unminimize();
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                        let _ = w.emit("keylo://open-settings", ());
+                    }
+                }
+            });
+    }
 
     builder
         .plugin(tauri_plugin_dialog::init())
