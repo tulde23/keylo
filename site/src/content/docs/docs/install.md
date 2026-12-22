@@ -203,6 +203,8 @@ on the [releases page](https://github.com/tulde23/keylo/releases).
   signature and restarts. The `keylo` command is updated too. On macOS, Keylo must run from
   Applications.
 - **Linux:** the card links to the release. Install the new `.deb`, `.rpm` or tarball the same way.
+- **Phones and tablets:** the store installs updates. Keylo checks once a day and shows a note when
+  there's a newer version. You can also tap **Check for updates** in **Settings → Feedback & about** (see [Mobile app](/docs/mobile-app/)).
 - **From a terminal:** `keylo update --check` says whether there's a new version. On Windows,
   `keylo update` installs it.
 

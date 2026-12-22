@@ -22,6 +22,7 @@ import { LEVELS, levelOf, Shield, type Level } from '../profile';
 import { ProfileCard } from '../ProfileCard';
 import { AppearanceCards } from '../AppearanceCards';
 import TypesScreen from './TypesScreen';
+import { autoCheckOn, checkForUpdate, installUpdate, setAutoCheck, type UpdateCheck } from '../updates';
 
 const LOCK_CHOICES = [
   { seconds: 0, label: 'Immediately' },
@@ -199,6 +200,13 @@ export default function SettingsScreen() {
         { text: 'Require biometrics', style: 'destructive', onPress: () => void changeKey(true) },
       ],
     );
+  };
+
+  const [update, setUpdate] = useState<'idle' | 'checking' | UpdateCheck>('idle');
+  const [autoUpdate, setAutoUpdate] = useState(autoCheckOn);
+  const checkUpdate = async () => {
+    setUpdate('checking');
+    setUpdate(await checkForUpdate());
   };
 
   const Group = ({ title, footer, children }: { title: string; footer?: string; children: React.ReactNode }) => (
@@ -460,6 +468,11 @@ export default function SettingsScreen() {
         <Row icon="mail" label="Email us" sub={SUPPORT_EMAIL} onPress={() => void sendFeedback('email')} testID="feedback-email" />
         {STORE_PAGE && <Row icon="star" label="Rate Keylo" sub="In Google Play" onPress={() => void Linking.openURL(STORE_PAGE!)} testID="feedback-rate" />}
       </Group>
+      <Group title="UPDATES" footer={`${STORE_TITLE} installs Keylo's updates. Keylo asks it at most once a day, or when you tap, and sends nothing about you or your vault.`}>
+        <UpdatesRow state={update} check={() => void checkUpdate()} />
+        <Row label="Check automatically" sub="Once a day, after Keylo opens. A note above your secrets says when there's an update." checked={autoUpdate}
+          onPress={() => { setAutoCheck(!autoUpdate); setAutoUpdate(!autoUpdate); }} testID="updates-auto" />
+      </Group>
       <Group title="ABOUT" footer={`© ${new Date().getFullYear()} Admonis LLC. Keylo is free and open source (MIT).`}>
         <View style={styles.row} testID="settings-version" accessible accessibilityLabel={`Version ${versionText()}`}>
           <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>Version</Text>
@@ -522,6 +535,52 @@ export default function SettingsScreen() {
   );
 }
 
+/** The store where this Keylo's updates come from. */
+const STORE_NAME = Platform.OS === 'ios' ? 'the App Store' : 'Google Play';
+const STORE_TITLE = Platform.OS === 'ios' ? 'The App Store' : 'Google Play';
+
+/**
+ * Updates: asks the store whether there's a newer Keylo, when tapped. The store installs it;
+ * a found update opens Google Play's update screen or the App Store page. The screen keeps the
+ * state (its Group is remade each render, so a row inside it can't).
+ */
+function UpdatesRow({ state, check }: { state: 'idle' | 'checking' | UpdateCheck; check: () => void }) {
+  let row: React.ReactNode;
+  if (state === 'idle') {
+    row = <Row first icon="sync" label="Check for updates" sub={`Asks ${STORE_NAME} whether there's a newer Keylo.`} onPress={check} testID="updates-check" />;
+  } else if (state === 'checking') {
+    row = <Row first icon="sync" label="Checking for updates…" testID="updates-checking" />;
+  } else if (state.kind === 'current') {
+    row = <Row first icon="check" label="Keylo is up to date" sub={`Version ${versionText()}. Tap to check again.`} onPress={check} testID="updates-current" />;
+  } else if (state.kind === 'available') {
+    const found = state;
+    row = (
+      <Row
+        first
+        icon="arrowDown"
+        label={found.version ? `Update to Keylo ${found.version}` : 'Update Keylo'}
+        sub={found.notes ?? `A newer Keylo is in ${STORE_NAME}.`}
+        onPress={() => void installUpdate(found)}
+        testID="updates-available"
+      />
+    );
+  } else if (state.kind === 'unlisted') {
+    row = (
+      <Row
+        first
+        icon="info"
+        label={`Not from ${STORE_NAME}`}
+        sub={`${STORE_TITLE} doesn't list this Keylo. If you installed it from ${Platform.OS === 'ios' ? 'TestFlight' : 'somewhere else'}, check for updates there.`}
+        onPress={check}
+        testID="updates-unlisted"
+      />
+    );
+  } else {
+    row = <Row first icon="warning" label="Couldn't check for updates" sub={`${state.message} Tap to try again.`} onPress={check} testID="updates-failed" />;
+  }
+  return row;
+}
+
 /** Settings' sections on a tablet, in the desktop's order and words, and the groups each shows.
  *  Passwords, Activity, Doctor and Folders aren't here: as on the desktop, they're under the
  *  Security and Folders tabs. */
@@ -533,7 +592,7 @@ const SECTIONS: { id: string; label: string; icon: IconName; groups: string[] }[
   { id: 'autofill', label: 'Autofill', icon: 'globe', groups: ['AUTOFILL'] },
   { id: 'sync', label: 'Sync', icon: 'sync', groups: ['SYNC', 'SYNC CONFLICTS'] },
   { id: 'backup', label: 'Backup & import', icon: 'backup', groups: ['BACKUP & IMPORT'] },
-  { id: 'about', label: 'Feedback & about', icon: 'info', groups: ['SEND FEEDBACK', 'ABOUT'] },
+  { id: 'about', label: 'Feedback & about', icon: 'info', groups: ['UPDATES', 'SEND FEEDBACK', 'ABOUT'] },
   { id: 'dev', label: 'Developer', icon: 'book', groups: ['DEVELOPER'] },
 ];
 /** Groups a tablet shows as the desktop's cards instead (ProfileCard). */

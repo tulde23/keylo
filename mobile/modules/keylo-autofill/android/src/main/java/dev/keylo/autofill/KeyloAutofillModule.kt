@@ -14,6 +14,11 @@ import androidx.credentials.providerevents.transfer.CredentialTypes
 import androidx.credentials.providerevents.transfer.ExportEntry
 import androidx.credentials.providerevents.transfer.ImportCredentialsRequest
 import androidx.credentials.providerevents.transfer.RegisterExportRequest
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.appupdate.AppUpdateOptions
+import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.UpdateAvailability
+import com.google.android.play.core.ktx.requestAppUpdateInfo
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -301,6 +306,39 @@ class KeyloAutofillModule : Module() {
           .response.responseJson
       } catch (_: ImportCredentialsCancellationException) {
         null
+      }
+    }
+
+    /**
+     * Whether Google Play has a newer Keylo, asked through the Play Store app on the phone. Null when
+     * Play can't say: Keylo wasn't installed from Play, or there's no Play Store.
+     */
+    AsyncFunction("updateInfo") Coroutine { ->
+      val ctx = appContext.reactContext ?: return@Coroutine null
+      try {
+        val info = AppUpdateManagerFactory.create(ctx).requestAppUpdateInfo()
+        val availability = info.updateAvailability()
+        mapOf(
+          "available" to (availability == UpdateAvailability.UPDATE_AVAILABLE ||
+            availability == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS),
+          "versionCode" to info.availableVersionCode(),
+        )
+      } catch (_: Exception) {
+        null
+      }
+    }
+
+    /** Opens Google Play's update screen for Keylo, which installs it and restarts. False when it can't. */
+    AsyncFunction("startUpdate") Coroutine { ->
+      val activity = appContext.currentActivity ?: return@Coroutine false
+      try {
+        val manager = AppUpdateManagerFactory.create(activity)
+        val info = manager.requestAppUpdateInfo()
+        if (!info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)) return@Coroutine false
+        manager.startUpdateFlow(info, activity, AppUpdateOptions.newBuilder(AppUpdateType.IMMEDIATE).build())
+        true
+      } catch (_: Exception) {
+        false
       }
     }
 

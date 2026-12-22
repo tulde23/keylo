@@ -22,6 +22,7 @@ import { SecretView } from './DetailScreen';
 import { useTheme } from '../theme';
 import { showAlert } from '../Dialog';
 import { Button, Icon, IconButton, SecretIcon, type IconName } from '../ui';
+import { dailyUpdate, dismissUpdate, installUpdate, type UpdateCheck } from '../updates';
 
 /** Ask phone-only people to make a backup once they have this many secrets and none in this long. */
 const NUDGE_SECRETS = 5;
@@ -80,6 +81,19 @@ export default function ListScreen() {
   const [recent, setRecent] = useState<string[]>([]);
   const [conflicts, setConflicts] = useState<ConflictCopy[]>([]);
   const [nudge, setNudge] = useState(false);
+  const [update, setUpdate] = useState<Extract<UpdateCheck, { kind: 'available' }> | null>(null);
+  // The daily update check, a few seconds after the list first shows, out of the unlock's way.
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(() => void dailyUpdate().then((u) => live && setUpdate(u)).catch(() => {}), 4000);
+    return () => { live = false; clearTimeout(timer); };
+  }, []);
+  const updateBanner = update && (
+    <Banner icon="arrowDown" testID="update-banner"
+      title={update.version ? `Keylo ${update.version} is available` : 'A new Keylo is available'}
+      body={`Tap to update from ${Platform.OS === 'ios' ? 'the App Store' : 'Google Play'}.`}
+      onPress={() => void installUpdate(update)} onClose={() => { dismissUpdate(update); setUpdate(null); }} />
+  );
   // "Did you mean …?" when a search finds nothing.
   const [suggestion, setSuggestion] = useState<string>();
   // A tablet: the desktop's layout, with the chosen secret's details beside (or over) the list.
@@ -388,6 +402,7 @@ export default function ListScreen() {
           body="They're only on this device. Save an encrypted copy somewhere safe."
           onPress={() => nav.navigate('Backup')} onClose={() => { nudgeDismissed = true; setNudge(false); }} />
       )}
+      {!filtered && updateBanner}
       {pinnedItems.length > 0 && (
         <>
           <Text style={[styles.group, { color: t.muted }]}>PINNED</Text>
@@ -602,6 +617,7 @@ export default function ListScreen() {
                   body="They're only on this device. Save an encrypted copy somewhere safe."
                   onPress={() => nav.navigate('Backup')} onClose={() => { nudgeDismissed = true; setNudge(false); }} />
               )}
+              {updateBanner}
             </>} />
           {selectBar}
         </View>

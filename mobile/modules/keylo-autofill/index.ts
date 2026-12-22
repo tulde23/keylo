@@ -107,6 +107,13 @@ interface KeyloAutofillNative {
   addListener?(event: 'onImportRequest', listener: () => void): { remove(): void };
   /** iOS 26+: sends Keylo's logins (CXF JSON) to a password manager the person picks. False when canceled. */
   exportToApp?(json: string): Promise<boolean>;
+  /**
+   * Android: whether Google Play has a newer Keylo, asked through the Play Store app. Null when
+   * Play can't say (Keylo wasn't installed from Play, or the phone has no Play Store).
+   */
+  updateInfo?(): Promise<{ available: boolean; versionCode: number } | null>;
+  /** Android: opens Google Play's update screen for Keylo. False when it can't. */
+  startUpdate?(): Promise<boolean>;
 }
 
 export default requireOptionalNativeModule<KeyloAutofillNative>('KeyloAutofill');
