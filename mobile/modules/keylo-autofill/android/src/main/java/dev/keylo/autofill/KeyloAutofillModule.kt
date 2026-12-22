@@ -33,6 +33,19 @@ class KeyloAutofillModule : Module() {
 
   private var pickerOpenedAt = 0L
 
+  /** The app that installed Keylo (Google Play is "com.android.vending"), or null when unknown. */
+  private fun installer(context: Context): String? =
+    try {
+      if (android.os.Build.VERSION.SDK_INT >= 30) {
+        context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+      } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.getInstallerPackageName(context.packageName)
+      }
+    } catch (_: Exception) {
+      null
+    }
+
   /** Android's Settings app, where Autofill lives (under Passwords or System, by maker). */
   private fun openSettingsApp(activity: android.app.Activity): Boolean =
     try {
@@ -315,6 +328,9 @@ class KeyloAutofillModule : Module() {
      */
     AsyncFunction("updateInfo") Coroutine { ->
       val ctx = appContext.reactContext ?: return@Coroutine null
+      // Play answers only for a copy it installed: for one from adb or another store it may say
+      // "no update" when it simply doesn't know.
+      if (installer(ctx) != PLAY_STORE) return@Coroutine null
       try {
         val info = AppUpdateManagerFactory.create(ctx).requestAppUpdateInfo()
         val availability = info.updateAvailability()
@@ -366,6 +382,7 @@ class KeyloAutofillModule : Module() {
     private val CHROME_PACKAGES = listOf("com.android.chrome", "com.chrome.beta")
     private const val CHROME_MODE_COLUMN = "autofill_third_party_state"
     private const val EXPORT_ID = "keylo"
+    private const val PLAY_STORE = "com.android.vending"
     /** What Keylo sends and takes: logins, passkeys, one-time codes, notes. */
     private val EXPORT_TYPES = setOf(
       CredentialTypes.CREDENTIAL_TYPE_BASIC_AUTH,
