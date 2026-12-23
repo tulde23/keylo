@@ -21,7 +21,8 @@ rm -rf "$appex"
 mkdir -p "$appex/Contents/MacOS" "$appex/Contents/Resources"
 sed "s/__VERSION__/$version/g" "$here/Info.plist" > "$appex/Contents/Info.plist"
 
-swiftc -O -module-name KeyloAutoFill -parse-as-library -application-extension \
+# For macOS 14 and later, whatever macOS builds it (swiftc's default is the building Mac's version).
+swiftc -O -target "$(uname -m)-apple-macos14.0" -module-name KeyloAutoFill -parse-as-library -application-extension \
   "$here/CredentialProviderViewController.swift" "$here/../KeyloLink.swift" -o "$appex/Contents/MacOS/KeyloAutoFill" \
   -framework AuthenticationServices -framework AppKit -framework Security \
   -Xlinker -e -Xlinker _NSExtensionMain
