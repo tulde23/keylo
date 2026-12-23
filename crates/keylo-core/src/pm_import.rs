@@ -1048,7 +1048,7 @@ pub(crate) fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)>
     let c = Columns::from(&headers);
     if c.password.is_none() {
         bail!(
-            "{} doesn't look like a password export: it has no password column. Export \"CSV\" from Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass, KeePassXC, Apple Passwords, Proton Pass or Dashlane.",
+            "{} doesn't look like a password export: it has no password column. Export \"CSV\" from Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass, KeePassXC, Apple Passwords, Proton Pass, Dashlane, mSecure, RoboForm or AliasVault.",
             path.display()
         );
     }

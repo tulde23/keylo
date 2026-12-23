@@ -25,7 +25,8 @@ const CHOICE_LABEL: Record<ImportChoice, string> = {
 };
 
 /**
- * Import another password manager's export (Chrome, Edge, Firefox, Bitwarden, Proton Pass, Dashlane, Enpass, 1Password (CSV or 1PUX),
+ * Import another password manager's export (Chrome, Edge, Firefox, Bitwarden, Proton Pass, Dashlane, Enpass, mSecure, RoboForm,
+ * AliasVault, 1Password (CSV or 1PUX),
  * LastPass, KeePassXC, Apple Passwords), or a KeePass database itself, opened with its master password
  * or key file first. Keylo checks every row against the vault first, the way
  * Doctor matches (site and username, or the value; never just the name), and you review it: new,
@@ -184,7 +185,7 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
         <>
           <p>Export your passwords from the other app, then choose the file.</p>
           <ul className="pm-sources">
-            <li><strong>Chrome, Edge, Firefox, LastPass, Apple Passwords:</strong> export as CSV.</li>
+            <li><strong>Chrome, Edge, Firefox, Google Password Manager, LastPass, Apple Passwords, mSecure, RoboForm, AliasVault:</strong> export as CSV.</li>
             <li><strong>1Password:</strong> export as <strong>1PUX</strong> to keep your vaults as folders, and your cards and notes as they are.</li>
             <li><strong>Bitwarden:</strong> export as CSV, or as <strong>JSON</strong> (not the encrypted kind) to bring your passkeys too.</li>
             <li><strong>Proton Pass:</strong> export without encryption, and choose the <span className="mono">.zip</span> file. It keeps your vaults, cards and extra fields.</li>

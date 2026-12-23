@@ -1,4 +1,4 @@
-//! Exports from Proton Pass, Dashlane and Enpass, read through the password import
+//! Exports from Proton Pass, Dashlane, Enpass, mSecure, RoboForm and AliasVault, read through the password import
 //! ([`crate::pm_import`]) so the preview, "already there" and choices work as for any other export.
 //!
 //! - **Proton Pass:** its unencrypted export (a zip holding `Proton Pass/data.json`, or that JSON
@@ -7,6 +7,12 @@
 //! - **Dashlane:** its CSV export, a zip of `credentials.csv`, `securenotes.csv`, `payments.csv`,
 //!   `ids.csv` and `personalInfo.csv`, or one of those files alone.
 //! - **Enpass:** its JSON export. Enpass's CSV has no header, folders or kinds, so it isn't read.
+//! - **mSecure:** its CSV, which has no header: each row is `name|id, template, tag, note`, then a
+//!   cell per field, `label|type|value`. The type codes, not the labels, say what a field is, so an
+//!   export in any language reads the same.
+//! - **RoboForm:** its CSV (`Name,Url,MatchUrl,Login,Pwd,Note,Folder,RfFieldsV2`), extra fields
+//!   included.
+//! - **AliasVault:** its CSV, logins and cards, with each alias's details as custom fields.
 //!
 //! Logins, notes, cards, bank accounts, SSH keys and Wi-Fi networks become the matching Keylo type.
 //! Kinds Keylo has no type for (an identity, a passport…) come in as secure notes with each field as
@@ -31,6 +37,9 @@ const MAX_PART_BYTES: u64 = 256 * 1024 * 1024;
 pub(crate) const PROTON: &str = "Proton Pass";
 pub(crate) const DASHLANE: &str = "Dashlane";
 pub(crate) const ENPASS: &str = "Enpass";
+pub(crate) const MSECURE: &str = "mSecure";
+pub(crate) const ROBOFORM: &str = "RoboForm";
+pub(crate) const ALIASVAULT: &str = "AliasVault";
 
 const PROTON_DATA: &str = "Proton Pass/data.json";
 const DASHLANE_FILES: [&str; 5] = ["credentials.csv", "securenotes.csv", "payments.csv", "ids.csv", "personalInfo.csv"];
@@ -68,6 +77,15 @@ pub(crate) fn csv_format(names: &[String]) -> Option<&'static str> {
     let has = |n: &str| names.iter().any(|x| x == n);
     if has("type") && has("name") && has("note") && has("totp") && (has("createtime") || has("vault")) {
         return Some(PROTON);
+    }
+    if has("pwd") && has("login") && (has("matchurl") || has("rffieldsv2")) {
+        return Some(ROBOFORM);
+    }
+    if has("servicename") && has("currentpassword") {
+        return Some(ALIASVAULT);
+    }
+    if msecure_first_row(names) {
+        return Some(MSECURE);
     }
     dashlane_kind(names).map(|_| DASHLANE)
 }
@@ -121,10 +139,12 @@ pub(crate) fn read_json(doc: &Value) -> Result<Export> {
 pub(crate) fn read_csv(path: &Path, format: &str) -> Result<Export> {
     let text = Zeroizing::new(std::fs::read_to_string(path).map_err(|e| Error::msg(format!("Couldn't open {}: {e}", path.display())))?);
     let mut out: Export = (format.into(), Vec::new(), Vec::new());
-    if format == PROTON {
-        read_proton_csv(&text, &mut out)?;
-    } else {
-        read_dashlane_csv(&text, 0, &mut out)?;
+    match format {
+        PROTON => read_proton_csv(&text, &mut out)?,
+        MSECURE => read_msecure(&text, &mut out)?,
+        ROBOFORM => read_roboform(&text, &mut out)?,
+        ALIASVAULT => read_aliasvault(&text, &mut out)?,
+        _ => read_dashlane_csv(&text, 0, &mut out)?,
     }
     Ok(out)
 }
@@ -166,6 +186,16 @@ fn label(key: &str) -> String {
         }
     }
     out
+}
+
+/// A one-time code setup as an otpauth:// URI (a bare secret gets the defaults).
+fn otp(code: &str) -> String {
+    let code = code.trim();
+    if code.is_empty() || code.to_ascii_lowercase().starts_with("otpauth://") {
+        code.to_string()
+    } else {
+        format!("otpauth://totp/Keylo?secret={}", code.replace([' ', '-'], ""))
+    }
 }
 
 fn typed(type_id: &str, pairs: &[(&str, String)]) -> Option<(String, TypedFields)> {
@@ -506,13 +536,7 @@ fn read_dashlane_csv(text: &str, first: usize, out: &mut Export) -> Result<()> {
                 e.notes = Zeroizing::new(fields.get("note").cloned().unwrap_or_default());
                 e.folder = get("category");
                 let code = if get("otpurl").is_empty() { get("otpsecret") } else { get("otpurl") };
-                if !code.is_empty() {
-                    e.totp = Zeroizing::new(if code.to_ascii_lowercase().starts_with("otpauth://") {
-                        code
-                    } else {
-                        format!("otpauth://totp/Keylo?secret={}", code.replace([' ', '-'], ""))
-                    });
-                }
+                e.totp = Zeroizing::new(otp(&code));
                 for (n, l) in [("username2", "Second username"), ("username3", "Third username")] {
                     custom.push(CustomField::new(l, &get(n), false));
                 }
@@ -687,13 +711,7 @@ fn read_enpass(doc: &Value) -> Result<Export> {
                 e.password = Zeroizing::new(take(&mut fields, &["password"]));
                 e.url = take(&mut fields, &["url"]);
                 let code = take(&mut fields, &["totp"]);
-                if !code.is_empty() {
-                    e.totp = Zeroizing::new(if code.to_ascii_lowercase().starts_with("otpauth://") {
-                        code
-                    } else {
-                        format!("otpauth://totp/Keylo?secret={}", code.replace([' ', '-'], ""))
-                    });
-                }
+                e.totp = Zeroizing::new(otp(&code));
             }
             _ => e.note_only = true,
         }
@@ -710,6 +728,258 @@ fn read_enpass(doc: &Value) -> Result<Export> {
         push_with_custom_fields(&mut entries, e, custom);
     }
     Ok((ENPASS.into(), entries, skipped))
+}
+
+// ------------------------------------------------------------------------------------- mSecure
+
+/// mSecure's field type codes.
+mod ms {
+    pub const WEBSITE: &str = "2";
+    pub const USERNAME: &str = "7";
+    pub const PASSWORD: &str = "8";
+    pub const SECRET: &str = "9";
+    pub const DATE: &str = "11";
+    pub const CARD_NUMBER: &str = "12";
+}
+
+/// mSecure's banner line ("mSecure CSV export file"), or a first row shaped like its items:
+/// "name|id", then template, tag and note, then "label|type|value" cells.
+fn msecure_first_row(cells: &[String]) -> bool {
+    let banner = |c: &str| c.starts_with("msecure") && c.ends_with("csv export file");
+    if cells.len() <= 2 && cells.first().is_some_and(|c| banner(c.trim())) {
+        return true;
+    }
+    let id_ok = cells.first().and_then(|c| c.rsplit_once('|')).is_some_and(|(_, id)| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()));
+    let field = |c: &String| {
+        let mut p = c.splitn(3, '|');
+        p.next().is_some() && p.next().is_some_and(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())) && p.next().is_some()
+    };
+    id_ok && cells.len() > 4 && cells[4..].iter().filter(|c| !c.is_empty()).all(field)
+}
+
+fn read_msecure(text: &str, out: &mut Export) -> Result<()> {
+    let mut reader = csv::ReaderBuilder::new().has_headers(false).flexible(true).from_reader(text.trim_start_matches('\u{feff}').as_bytes());
+    for (i, record) in reader.records().enumerate() {
+        let row = i + 1;
+        let Ok(r) = record else {
+            out.2.push(SkippedRow { row, title: String::new(), reason: "Unreadable row".into() });
+            continue;
+        };
+        let cells: Vec<&str> = r.iter().collect();
+        if cells.len() < 4 {
+            if cells.iter().all(|c| c.trim().is_empty() || c.trim().to_lowercase().starts_with("msecure")) {
+                continue;
+            }
+            out.2.push(SkippedRow { row, title: cells.first().unwrap_or(&"").to_string(), reason: "Not imported: it isn't an item mSecure wrote".into() });
+            continue;
+        }
+        let title = cells[0].rsplit_once('|').map_or(cells[0], |(name, _)| name).trim().to_string();
+        let template = cells[1].trim().to_lowercase();
+        let tag = cells[2].trim();
+        // (label, type, value), and whether it's been placed.
+        let mut fields: Vec<(String, String, Zeroizing<String>, bool)> = cells[4..]
+            .iter()
+            .filter(|c| !c.is_empty())
+            .filter_map(|c| {
+                let mut p = c.splitn(3, '|');
+                Some((p.next()?.trim().to_string(), p.next()?.trim().to_string(), Zeroizing::new(p.next()?.to_string()), false))
+            })
+            .filter(|f| !f.2.trim().is_empty())
+            .collect();
+        let mut e = Entry {
+            title: title.clone(),
+            notes: Zeroizing::new(cells[3].replace("\\n", "\n")),
+            folder: if tag.eq_ignore_ascii_case("unassigned") { String::new() } else { tag.to_string() },
+            row,
+            ..Default::default()
+        };
+        let has = |code: &str| fields.iter().any(|f| f.1 == code);
+        let is_card = template.contains("credit card") || template.contains("carte de cr") || has(ms::CARD_NUMBER);
+        let is_login = template == "login" || template == "web logins" || has(ms::USERNAME) || (has(ms::WEBSITE) && has(ms::PASSWORD));
+        let mut take = |pred: &dyn Fn(&str, &str) -> bool| -> String {
+            match fields.iter_mut().find(|f| !f.3 && pred(&f.0.to_lowercase(), &f.1)) {
+                Some(f) => {
+                    f.3 = true;
+                    f.2.trim().to_string()
+                }
+                None => String::new(),
+            }
+        };
+        if is_card {
+            let number = take(&|_, t| t == ms::CARD_NUMBER);
+            let exp = take(&|_, t| t == ms::DATE);
+            let cvv = take(&|l, t| l.contains("security code") || l.contains("code de s") || (t == ms::SECRET && (l.contains("cvv") || l.contains("cvc"))));
+            let holder = take(&|l, _| l.contains("name on card") || l.contains("titulaire"));
+            let pin = take(&|l, _| l == "pin" || l.contains("pin"));
+            let (m, y) = exp.split_once('/').unwrap_or(("", ""));
+            let exp = if m.is_empty() { exp.clone() } else { expiry(m, y.trim_start_matches("00")) };
+            e.typed = typed("credit_card", &[("number", number), ("cardholder", holder), ("expiry", exp), ("cvv", cvv), ("pin", pin)]);
+        } else if is_login {
+            e.url = take(&|_, t| t == ms::WEBSITE);
+            e.username = take(&|_, t| t == ms::USERNAME);
+            e.password = Zeroizing::new(take(&|_, t| t == ms::PASSWORD));
+        } else {
+            e.note_only = true;
+            if !cells[1].trim().is_empty() {
+                e.tags.push(cells[1].trim().to_string());
+            }
+        }
+        let custom = fields
+            .iter()
+            .filter(|f| !f.3)
+            .map(|(label, t, v, _)| {
+                let name = if t == ms::WEBSITE && !e.note_only && e.typed.is_none() { "Other website" } else { label.as_str() };
+                CustomField::new(name, v, matches!(t.as_str(), ms::PASSWORD | ms::SECRET | ms::CARD_NUMBER))
+            })
+            .collect::<Vec<_>>();
+        if e.note_only && e.notes.trim().is_empty() && custom.is_empty() {
+            e.notes = Zeroizing::new(title);
+        }
+        push_with_custom_fields(&mut out.1, e, custom);
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------------------------- RoboForm
+
+/// RoboForm starts a value with ' when it begins with @ or ' (for spreadsheets).
+fn roboform_text(v: &str) -> String {
+    match v.strip_prefix('\'') {
+        Some(rest) if rest.starts_with('@') || rest.starts_with('\'') => rest.to_string(),
+        _ => v.to_string(),
+    }
+}
+
+fn read_roboform(text: &str, out: &mut Export) -> Result<()> {
+    let mut reader = csv::ReaderBuilder::new().flexible(true).from_reader(text.trim_start_matches('\u{feff}').as_bytes());
+    let headers: Vec<String> = reader.headers().map_err(|_| unreadable(ROBOFORM))?.iter().map(|h| h.trim().trim_start_matches('\u{feff}').to_lowercase()).collect();
+    let col = |n: &str| headers.iter().position(|h| h == n);
+    let [name, url, match_url, login, pwd, note, folder, rf] = ["name", "url", "matchurl", "login", "pwd", "note", "folder", "rffieldsv2"].map(col);
+    for (i, record) in reader.records().enumerate() {
+        let row = i + 1;
+        let Ok(r) = record else {
+            out.2.push(SkippedRow { row, title: String::new(), reason: "Unreadable row".into() });
+            continue;
+        };
+        let get = |c: Option<usize>| roboform_text(c.and_then(|c| r.get(c)).unwrap_or(""));
+        let site = [get(match_url), get(url)].into_iter().map(|u| u.trim().to_string()).find(|u| !u.is_empty()).unwrap_or_default();
+        let mut e = Entry {
+            title: get(name).trim().to_string(),
+            url: site,
+            username: get(login).trim().to_string(),
+            password: Zeroizing::new(get(pwd)),
+            notes: Zeroizing::new(get(note)),
+            folder: get(folder).replace('\\', "/").trim().trim_start_matches('/').to_string(),
+            folder_is_path: true,
+            row,
+            ..Default::default()
+        };
+        let mut custom = Vec::new();
+        // Each extra field is its own cell, from RfFieldsV2 on: "name,,,type,value".
+        for cell in rf.map(|c| r.iter().skip(c).collect::<Vec<_>>()).unwrap_or_default() {
+            let parts: Vec<&str> = cell.splitn(5, ',').collect();
+            let [fname, _, _, ftype, value] = parts[..] else { continue };
+            let value = roboform_text(value);
+            if value.trim().is_empty() {
+                continue;
+            }
+            match fname {
+                "User ID$" if e.username.is_empty() => e.username = value.trim().to_string(),
+                "User ID$" if e.username == value.trim() => {}
+                "Password$" if e.password.is_empty() => e.password = Zeroizing::new(value),
+                "Password$" if *e.password == value => {}
+                "TOTP KEY$" if e.totp.is_empty() => e.totp = Zeroizing::new(otp(&value)),
+                _ => {
+                    let label = match fname {
+                        "User ID$" => "Other username",
+                        "Password$" => "Other password",
+                        "TOTP KEY$" => "One-time code",
+                        "-no-name-" | "" => "Field",
+                        other => other,
+                    };
+                    custom.push(CustomField::new(label, &value, ftype == "pwd" || fname == "Password$" || fname == "TOTP KEY$"));
+                }
+            }
+        }
+        if e.title.is_empty() {
+            e.title = e.url.clone();
+        }
+        // Only a note (a safenote): a note, not a login missing its password.
+        if e.typed.is_none() && e.password.is_empty() && e.username.is_empty() && e.url.is_empty() && e.totp.is_empty() && !e.notes.trim().is_empty() {
+            e.note_only = true;
+        }
+        push_with_custom_fields(&mut out.1, e, custom);
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------------------------- AliasVault
+
+fn read_aliasvault(text: &str, out: &mut Export) -> Result<()> {
+    let mut reader = csv::ReaderBuilder::new().flexible(true).from_reader(text.trim_start_matches('\u{feff}').as_bytes());
+    let headers: Vec<String> = reader.headers().map_err(|_| unreadable(ALIASVAULT))?.iter().map(|h| h.trim().to_lowercase()).collect();
+    for (i, record) in reader.records().enumerate() {
+        let row = i + 1;
+        let Ok(r) = record else {
+            out.2.push(SkippedRow { row, title: String::new(), reason: "Unreadable row".into() });
+            continue;
+        };
+        let fields: HashMap<&str, &str> = headers.iter().map(String::as_str).zip(r.iter()).collect();
+        let get = |n: &str| fields.get(n).map(|v| v.trim().to_string()).unwrap_or_default();
+        let mut e = Entry {
+            title: get("servicename"),
+            username: get("username"),
+            password: Zeroizing::new(fields.get("currentpassword").map(|v| v.to_string()).unwrap_or_default()),
+            notes: Zeroizing::new(fields.get("notes").map(|v| v.to_string()).unwrap_or_default()),
+            totp: Zeroizing::new(otp(&get("twofactorsecret"))),
+            folder: get("folderpath"),
+            folder_is_path: true,
+            row,
+            modified: chrono::NaiveDateTime::parse_from_str(&get("updatedat"), "%m/%d/%Y %H:%M:%S").ok().map(|d| d.and_utc()),
+            ..Default::default()
+        };
+        let mut custom = Vec::new();
+        let urls = get("serviceurl");
+        let mut urls = urls.split(',').map(str::trim).filter(|u| !u.is_empty());
+        e.url = urls.next().unwrap_or("").to_string();
+        for u in urls {
+            custom.push(CustomField::new("Other website", u, false));
+        }
+        let alias = get("aliasemail");
+        if e.username.is_empty() {
+            e.username = alias;
+        } else {
+            custom.push(CustomField::new("Email", &alias, false));
+        }
+        for (k, l) in [("aliasfirstname", "First name"), ("aliaslastname", "Last name"), ("aliasnickname", "Nickname"), ("aliasgender", "Gender"), ("aliasbirthdate", "Birth date")] {
+            let v = get(k);
+            let v = if k == "aliasbirthdate" { v.split(' ').next().unwrap_or("").to_string() } else { v };
+            custom.push(CustomField::new(l, &v, false));
+        }
+        let card = ["cardholdername", "cardnumber", "cardexpirymonth", "cardexpiryyear", "cardcvv", "cardpin"];
+        if card.iter().any(|k| !get(k).is_empty()) {
+            let month = get("cardexpirymonth");
+            e.typed = typed(
+                "credit_card",
+                &[
+                    ("number", get("cardnumber")),
+                    ("cardholder", get("cardholdername")),
+                    ("expiry", if month.is_empty() { String::new() } else { expiry(&month, &get("cardexpiryyear")) }),
+                    ("cvv", get("cardcvv")),
+                    ("pin", get("cardpin")),
+                ],
+            );
+        }
+        if e.title.is_empty() {
+            e.title = e.url.clone();
+        }
+        // Only a note (a safenote): a note, not a login missing its password.
+        if e.typed.is_none() && e.password.is_empty() && e.username.is_empty() && e.url.is_empty() && e.totp.is_empty() && !e.notes.trim().is_empty() {
+            e.note_only = true;
+        }
+        push_with_custom_fields(&mut out.1, e, custom);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -929,5 +1199,79 @@ mod tests {
         let visa = s.get("Visa").unwrap();
         assert_eq!(visa.info.fields.get("brand").map(String::as_str), Some("Visa"));
         assert!(custom(&s, "Passport").contains(&("Passport number".into(), "X1234567".into(), true)));
+    }
+
+    #[test]
+    fn msecure_csv_by_type_codes() {
+        let s = store();
+        let csv = "mSecure CSV export file\n\
+            Forum|101,Login,Hobbies,Line one\\nLine two,Website|2|https://forum.example,Username|7|pat,Password|8|sample-pw,Recovery code|9|sample-rec,Mirror|2|https://mirror.example,\n\
+            Visa|102,Credit Card,,,Card Number|12|4111111111111111,Expiration Date|11|05/2030,Security Code|9|123,Name on Card|0|Pat Sample,PIN|9|1234,\n\
+            Old card|103,Credit Card,,,Card Number|12|5555444433332222,Expiration Date|11|04/0029,Name on Card|9|Pat Sample,Security Code|9|444,\n\
+            Router|104,Secure Note,Unassigned,Admin login,Account|0|home,Key|9|sample-key,\n\
+            Connexion|105,Identifiant,,,Site web|2|https://fr.example,Nom d'utilisateur|7|pat,Mot de passe|8|sample-fr,\n";
+        let f = file("csv", csv.as_bytes());
+        assert_eq!(detect(&f).as_deref(), Some("mSecure"));
+        let p = plan(&f, None, &s).unwrap();
+        assert!(p.skipped.is_empty(), "{:?}", p.skipped.iter().map(|x| &x.reason).collect::<Vec<_>>());
+        let forum = item(&p, "Forum");
+        assert_eq!((forum.username.as_deref(), forum.url.as_deref(), forum.category.as_deref()), (Some("pat"), Some("https://forum.example"), Some("Hobbies")));
+        assert_eq!(item(&p, "Visa").type_id, "credit_card");
+        assert_eq!(item(&p, "Router").type_id, "note");
+        assert_eq!(item(&p, "Router").category, None, "Unassigned is no folder");
+        assert_eq!(item(&p, "Connexion").username.as_deref(), Some("pat"), "by type code, in any language");
+        import(&f, None, false, &s).unwrap();
+        assert_eq!(s.find("Hobbies/Forum").unwrap().unwrap().notes.as_deref(), Some("Line one\nLine two"));
+        let fields = custom(&s, "Hobbies/Forum");
+        assert!(fields.contains(&("Recovery code".into(), "sample-rec".into(), true)), "{fields:?}");
+        assert!(fields.contains(&("Other website".into(), "https://mirror.example".into(), false)));
+        let visa = s.get("Visa").unwrap();
+        assert_eq!(visa.info.fields.get("expiry").map(String::as_str), Some("05/30"));
+        assert_eq!(visa.info.username.as_deref(), Some("Pat Sample"));
+        assert_eq!(s.get("Old card").unwrap().info.fields.get("expiry").map(String::as_str), Some("04/29"));
+        let router = custom(&s, "Router");
+        assert!(router.contains(&("Key (custom)".into(), "sample-key".into(), true)), "{router:?}");
+    }
+
+    #[test]
+    fn roboform_csv_with_extra_fields() {
+        let s = store();
+        let csv = "\u{feff}Name,Url,MatchUrl,Login,Pwd,Note,Folder,RfFieldsV2\n\
+            GitHub,https://github.com/,https://github.com/login,octocat,'@sample-pw,,/Work/Code,\"User ID$,,,txt,octocat\",\"Password$,,,pwd,'@sample-pw\",\"TOTP KEY$,,,txt,JBSWY3DPEHPK3PXP\",\"PIN,,,pwd,1234\",\"Team,,,txt,core\"\n\
+            Wi-Fi note,,,,,\"The code is 42\",/Home,\n";
+        let f = file("csv", csv.as_bytes());
+        assert_eq!(detect(&f).as_deref(), Some("RoboForm"));
+        let p = plan(&f, None, &s).unwrap();
+        let gh = item(&p, "GitHub");
+        assert_eq!((gh.username.as_deref(), gh.url.as_deref(), gh.category.as_deref(), gh.has_one_time_code), (Some("octocat"), Some("https://github.com/login"), Some("Work/Code"), true));
+        assert!(p.skipped.is_empty(), "{:?}", p.skipped.iter().map(|x| (&x.title, &x.reason)).collect::<Vec<_>>());
+        assert_eq!(item(&p, "Wi-Fi note").type_id, "note");
+        import(&f, None, false, &s).unwrap();
+        let secret = s.get("Work/Code/GitHub").unwrap();
+        assert!(String::from_utf8_lossy(&secret.value).contains("\"@sample-pw\""), "the spreadsheet quote is dropped");
+        let fields = custom(&s, "Work/Code/GitHub");
+        assert!(fields.contains(&("PIN".into(), "1234".into(), true)), "{fields:?}");
+        assert!(fields.contains(&("Team".into(), "core".into(), false)));
+        assert_eq!(fields.len(), 2, "the username and password fields repeat the login: not kept twice");
+    }
+
+    #[test]
+    fn aliasvault_csv_logins_and_cards() {
+        let s = store();
+        let csv = "ServiceName,FolderPath,ServiceUrl,Username,CurrentPassword,AliasEmail,TwoFactorSecret,AliasGender,AliasFirstName,AliasLastName,AliasBirthDate,CardholderName,CardNumber,CardExpiryMonth,CardExpiryYear,CardCvv,CardPin,Notes,CreatedAt,UpdatedAt\n\
+            Shop,Personal/Shopping,\"https://shop.example,https://m.shop.example\",,sample-pw,shop.x1@alias.example,JBSWY3DPEHPK3PXP,Female,Pat,Sample,01/02/1990 00:00:00,,,,,,,my note,01/01/2026 10:00:00,02/01/2026 10:00:00\n\
+            Card,,,,,,,,,,,Pat Sample,4111111111111111,7,2031,123,,,01/01/2026 10:00:00,01/01/2026 10:00:00\n";
+        let f = file("csv", csv.as_bytes());
+        assert_eq!(detect(&f).as_deref(), Some("AliasVault"));
+        let p = plan(&f, None, &s).unwrap();
+        let shop = item(&p, "Shop");
+        assert_eq!((shop.username.as_deref(), shop.category.as_deref(), shop.has_one_time_code), (Some("shop.x1@alias.example"), Some("Personal/Shopping"), true));
+        assert_eq!(item(&p, "Card").type_id, "credit_card");
+        import(&f, None, false, &s).unwrap();
+        let fields = custom(&s, "Personal/Shopping/Shop");
+        assert!(fields.contains(&("Other website".into(), "https://m.shop.example".into(), false)), "{fields:?}");
+        assert!(fields.contains(&("First name".into(), "Pat".into(), false)));
+        assert!(fields.contains(&("Birth date".into(), "01/02/1990".into(), false)));
+        assert_eq!(s.get("Card").unwrap().info.fields.get("expiry").map(String::as_str), Some("07/31"));
     }
 }

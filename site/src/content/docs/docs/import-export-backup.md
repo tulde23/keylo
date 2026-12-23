@@ -52,6 +52,7 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
 | From | Where to export (menus vary by version) |
 |---|---|
 | Chrome, Edge, Brave | the browser's password settings, "Export passwords" |
+| Google Password Manager | passwords.google.com, Settings, "Export passwords" |
 | Firefox | `about:logins`, the ⋯ menu, export |
 | Bitwarden | Export vault, as `.json` (brings passkeys, cards and identities too; not "JSON (Encrypted)") or `.csv` |
 | 1Password | the desktop app's Export, as `.1pux` (keeps vaults and item kinds) or CSV |
@@ -61,6 +62,9 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
 | Proton Pass | Settings, Export, **without** encryption: a `.zip` (keeps vaults, folders, cards, identities and extra fields) or CSV |
 | Dashlane | Settings, Export, as CSV: a `.zip` holding your logins, notes, payments and IDs (choose the `.zip`, or one of the files in it) |
 | Enpass | File, Export, as `.json` |
+| mSecure | Settings, Export, as CSV |
+| RoboForm | the desktop app's Options, Import & Export, Export, as CSV |
+| AliasVault | Settings, Import / Export, Export to CSV |
 
 - Keylo recognizes the format from what's in the file. Any CSV with a password column works.
 - Each row becomes a login, or a secure note. A row with only notes is a note. A row with a
@@ -77,14 +81,15 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
   wallets come in as those types. Kinds Keylo has no type for, like passports and memberships, come
   in as secure notes with every field written out. Documents (files) aren't imported. Archived items
   come in tagged `archived`. A 1Password CSV has no vaults, so its first tag is the folder.
-- **Proton Pass, Dashlane and Enpass** keep their item kinds too. Logins, notes, credit cards, bank
-  accounts, SSH keys and Wi-Fi networks come in as those types, and Proton Pass identities as
-  **Identity**. Kinds Keylo has no type for, like passports and Dashlane's IDs, come in as secure
-  notes with every field kept. Proton Pass vaults and folders, and Enpass folders, become folders;
-  Dashlane's categories do too. Extra fields come in as [custom fields](#custom-fields), hidden ones
-  hidden. A login's extra websites come in as **Other website** fields. Email aliases come in as
-  notes tagged `alias`. Items in the trash, attached files and Proton Pass passkeys aren't imported.
-  An encrypted Proton Pass export can't be read: export it again without encryption.
+- **Proton Pass, Dashlane, Enpass, mSecure, RoboForm and AliasVault** keep what they can. Logins,
+  notes, credit cards, bank accounts, SSH keys and Wi-Fi networks come in as those types, and Proton
+  Pass identities as **Identity**. Kinds Keylo has no type for, like passports and Dashlane's IDs,
+  come in as secure notes with every field kept. Vaults, folders, Dashlane's categories and
+  mSecure's groups become folders. Extra fields come in as [custom fields](#custom-fields), hidden
+  ones hidden, and a login's extra websites as **Other website** fields. Proton Pass email aliases
+  come in as notes tagged `alias`, and an AliasVault alias's name, gender and birth date as custom
+  fields. Items in the trash, attached files and Proton Pass passkeys aren't imported. An encrypted
+  Proton Pass export can't be read: export it again without encryption.
 - **Everything you import is tagged with where it came from**: `1password`, `bitwarden`, `lastpass`,
   `keepass` (or `keepassxc` from a CSV), `apple-passwords`, `firefox`, or `browser` for Chrome, Edge and Brave. The export's
   own tags come along too. Search for `tag:1password` to see everything that came from 1Password.
