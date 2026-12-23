@@ -262,10 +262,16 @@ lost phone or broken computer can take it with it.
 - **Mobile app:** **Settings → Paper copy**.
 
 Your pinned secrets and important accounts (email, bank and others, as the
-[password check](/docs/desktop-app/#the-passwords-page) rates them) start ticked. Tick anything else you want on
-the page, or untick what you don't. A login prints its website, username, password and one-time code
-setup key, plus its notes, where recovery codes usually are. Other types print their own fields, such
-as a Wi-Fi network's name and password. Photos and linked secrets are left out.
+[password check](/docs/desktop-app/#the-passwords-page) rates them) start selected. Select anything else you want on
+the page, or clear what you don't. To print every secret of one kind, such as all your cards or Wi-Fi
+networks, choose its type above the list, then **Select all**.
+
+A login prints its website, username, password and one-time code setup key, plus its notes, where
+recovery codes usually are. Other types print their own fields, such as a Wi-Fi network's name and
+password. Photos and linked secrets are left out.
+
+Passkeys are never printed. Nobody can type a passkey back in, and the page would hold its private key.
+For an account you sign in to with a passkey, keep its recovery codes in a note and print that.
 
 - Printing always asks for your identity check first, like a plain-text export.
 - Keylo opens your computer's or phone's print dialog and saves no file. If you choose **Save as

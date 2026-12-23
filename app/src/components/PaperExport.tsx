@@ -6,7 +6,7 @@ import type { Run } from "../App";
 import { Modal } from "./ui";
 
 /**
- * Paper export: pick the secrets that matter most (pinned and important accounts start ticked), and
+ * Paper export: pick the secrets that matter most (pinned and important accounts start selected), and
  * print them to keep in a safe. The page goes to the system print dialog, so Keylo writes no file;
  * "Save as PDF" there is the person's choice. The values leave the page when the dialog closes.
  */
@@ -14,6 +14,8 @@ export function PaperExportDialog({ run, onClose }: { run: Run; onClose: () => v
   const [list, setList] = useState<PaperCandidate[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
+  /** The type shown (its label), or null for every type. */
+  const [kind, setKind] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<PaperSheet | null>(null);
 
@@ -26,11 +28,29 @@ export function PaperExportDialog({ run, onClose }: { run: Run; onClose: () => v
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The types in the vault, most secrets first, for the filter: someone may want every card, or
+  // every Wi-Fi network, on the page.
+  const kinds = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of list ?? []) counts.set(c.typeLabel, (counts.get(c.typeLabel) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [list]);
+
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!list) return [];
-    return q ? list.filter((c) => c.name.toLowerCase().includes(q) || (c.website ?? "").toLowerCase().includes(q)) : list;
-  }, [list, query]);
+    return list.filter((c) => (kind === null || c.typeLabel === kind)
+      && (!q || c.name.toLowerCase().includes(q) || (c.website ?? "").toLowerCase().includes(q)));
+  }, [list, query, kind]);
+  const allShownSelected = shown.length > 0 && shown.every((c) => picked.has(c.name));
+  /** Selects every secret shown, or clears them all when they already are. */
+  const selectShown = () => setPicked((p) => {
+    const next = new Set(p);
+    for (const c of shown) {
+      if (allShownSelected) next.delete(c.name); else next.add(c.name);
+    }
+    return next;
+  });
 
   const toggle = (name: string) => setPicked((p) => {
     const next = new Set(p);
@@ -40,7 +60,7 @@ export function PaperExportDialog({ run, onClose }: { run: Run; onClose: () => v
 
   const print = async () => {
     setBusy(true);
-    // In the list's order, so the sheet matches what was ticked.
+    // In the list's order, so the sheet matches what was selected.
     const names = (list ?? []).filter((c) => picked.has(c.name)).map((c) => c.name);
     const s = await run(() => api.paperSheet(names));
     setBusy(false);
@@ -84,12 +104,29 @@ export function PaperExportDialog({ run, onClose }: { run: Run; onClose: () => v
       <div className="form">
         <p className="muted">
           A printed copy of the passwords you can't lose, for a safe or a fire box. Your pinned secrets and important
-          accounts (email, bank and others) are ticked. Tick anything else you want on the page.
+          accounts (email, bank and others) are selected. Select anything else you want on the page.
         </p>
         <div className="pick-search">
           <Search size={15} aria-hidden />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a secret" aria-label="Find a secret" />
         </div>
+        {kinds.length > 1 && (
+          <div className="kind-pills" role="radiogroup" aria-label="Show a type">
+            {[["All", list?.length ?? 0, null] as const, ...kinds.map(([label, n]) => [label, n, label] as const)].map(([label, n, value]) => (
+              <button key={label} type="button" role="radio" aria-checked={kind === value} className={`kind-pill${kind === value ? " on" : ""}`} onClick={() => setKind(value)}>
+                {label}<span className="kind-pill-count">{n}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {shown.length > 0 && (
+          <div className="paper-select-row">
+            <button type="button" className="link-button" onClick={selectShown}>
+              {allShownSelected ? "Clear all" : shown.length === 1 ? "Select it" : `Select all ${shown.length}`}
+            </button>
+            <span className="muted small-text">{count === 1 ? "1 selected" : `${count} selected`}</span>
+          </div>
+        )}
         <ul className="pick-list scroll">
           {list === null && <li className="muted small-text pick-empty"><Loader2 size={14} className="spin" /> Loading…</li>}
           {list !== null && shown.length === 0 && <li className="muted small-text pick-empty">No secrets match.</li>}
@@ -111,7 +148,8 @@ export function PaperExportDialog({ run, onClose }: { run: Run; onClose: () => v
         <p className="notice small-text">
           Each login prints its website, username, password and one-time code setup key, plus its notes (where
           recovery codes usually are). Keylo saves no file: you print from your computer's print dialog. Linked secrets
-          (1Password, AWS) are left out.
+          (1Password, AWS) and passkeys are left out: a passkey can't be typed back in, so keep the account's recovery
+          codes instead.
         </p>
       </div>
     </Modal>

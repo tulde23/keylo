@@ -3,13 +3,16 @@
 //!
 //! [`candidates`] lists what could go on the sheet without reading any value: pinned secrets and
 //! important accounts (email, bank, …: [`crate::password_health::IMPORTANT_FROM_WEIGHT`]) come
-//! first and start ticked. [`collect`] reads the chosen ones; the app builds the printable page from
+//! first and start selected. [`collect`] reads the chosen ones; the app builds the printable page from
 //! them and hands it to the system print dialog, so Keylo writes no file. Both callers must prove
 //! presence first (Windows Hello, Touch ID, Face ID): the sheet holds the values in plain text.
 //!
 //! Every field a secret's type has goes on the sheet except photos, so a login prints its website,
 //! username, password and one-time code setup key, and a Wi-Fi network or card prints its own
 //! fields. Notes come last: that's where people keep recovery codes.
+//!
+//! Passkeys never go on paper: nobody can type a passkey back in, and the page would carry its
+//! private key. The account's recovery codes (a note) are what to print for it.
 
 use serde::Serialize;
 use zeroize::Zeroize;
@@ -35,7 +38,7 @@ pub struct PaperCandidate {
     pub pinned: bool,
     /// An important account (email, bank, …) not marked "Not important".
     pub important: bool,
-    /// Ticked when the paper export opens: pinned or important.
+    /// Selected when the paper export opens: pinned or important.
     pub suggested: bool,
 }
 
@@ -93,6 +96,9 @@ pub fn candidates(store: &SecretStore, types: &SecretTypeCatalog, settings: &Acc
         if t.is_some_and(|t| t.fields.iter().all(|f| f.kind == FieldKind::Image)) {
             continue; // photos only: nothing to print
         }
+        if is_passkey(info.type_id.as_deref()) {
+            continue;
+        }
         let kind = account_kind::kind_of(&info, settings).kind;
         let important = !settings.is_not_important(&info.name) && kind.weight() >= IMPORTANT_FROM_WEIGHT;
         let pinned = pins.iter().any(|p| p.eq_ignore_ascii_case(&info.name));
@@ -133,6 +139,10 @@ pub fn collect(names: &[String], store: &SecretStore, types: &SecretTypeCatalog)
             skipped.push(PaperSkip { name: secret.info.name.clone(), reason: "Linked to another vault; print it from there".into() });
             continue;
         }
+        if is_passkey(secret.info.type_id.as_deref()) {
+            skipped.push(PaperSkip { name: secret.info.name.clone(), reason: PASSKEY_SKIP.into() });
+            continue;
+        }
         let t = types.find(secret.info.type_id.as_deref())?;
         match entry_for(&secret.info, t.as_ref(), &secret.value) {
             Ok(entry) => entries.push(entry),
@@ -140,6 +150,13 @@ pub fn collect(names: &[String], store: &SecretStore, types: &SecretTypeCatalog)
         }
     }
     Ok(PaperSheet { entries, skipped })
+}
+
+/// Why a passkey isn't on the sheet.
+pub const PASSKEY_SKIP: &str = "Passkeys aren't printed: keep the account's recovery codes instead";
+
+fn is_passkey(type_id: Option<&str>) -> bool {
+    type_id.is_some_and(|id| id.eq_ignore_ascii_case(crate::passkey::TYPE_ID))
 }
 
 fn type_label(t: Option<&SecretTypeDefinition>) -> String {
@@ -259,5 +276,20 @@ mod tests {
         let list = candidates(&store, &types, &AccountSettings::empty(), &["ZZZ Pinned".to_string()]).unwrap();
         let order: Vec<(&str, bool)> = list.iter().map(|c| (c.name.as_str(), c.suggested)).collect();
         assert_eq!(order, [("bank", true), ("zzz pinned", true), ("aaa notes", false)]);
+    }
+
+    #[test]
+    fn passkeys_never_go_on_paper() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let passkey = SecretDraft { name: "Passkeys/example.com".into(), type_id: Some("passkey".into()), value: json(serde_json::json!({"private_key": "sample"})), ..Default::default() };
+        store.save(&passkey, None).unwrap();
+        store.save(&SecretDraft { name: "pin".into(), value: Zeroizing::new(b"1234".to_vec()), ..Default::default() }, None).unwrap();
+        let types = SecretTypeCatalog::in_dir(&dir);
+        let list = candidates(&store, &types, &AccountSettings::empty(), &["Passkeys/example.com".to_string()]).unwrap();
+        assert_eq!(list.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["pin"], "not offered, even pinned");
+        let sheet = collect(&["Passkeys/example.com".into(), "pin".into()], &store, &types).unwrap();
+        assert_eq!(sheet.entries.len(), 1);
+        assert_eq!(sheet.skipped.iter().map(|s| (s.name.as_str(), s.reason.as_str())).collect::<Vec<_>>(), [("Passkeys/example.com", PASSKEY_SKIP)]);
     }
 }
