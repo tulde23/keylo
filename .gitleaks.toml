@@ -42,6 +42,13 @@ regexTarget = "match"
 regexes = ['''JBSWY3DPEHPK3PXP''', '''JBSWY3DPEFEGK3DM''']
 
 [[allowlists]]
+description = "The RFC 6238 test key (base32 of 12345678901234567890) in the secret types' one-time code test"
+condition = "AND"
+paths = ['''^crates/keylo-core/src/types\.rs$''']
+regexTarget = "match"
+regexes = ['''GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ''']
+
+[[allowlists]]
 description = "The KeePass export's PEM armor around a key it encodes at run time (no key in the source)"
 condition = "AND"
 paths = ['''^crates/keylo-core/src/kdbx_export\.rs$''']

@@ -30,6 +30,10 @@ None of these tools returns a secret's value.
 - `command`: the command line. Refer to variables in the shell's own way: `$env:VAR` (PowerShell),
   `%VAR%` (cmd) or `$VAR` (bash, zsh, sh).
 - `env` and `files`: variable name → secret, for example `{"DATABASE_URL": "prod-db:connection_string"}`.
+  `name:field` names one of the secret's fields. A [custom field](/docs/concepts/#custom-fields)
+  works the same way, by its name (`bank:Member number`), when the type has no field by that name.
+  `search_secrets` lists a secret's custom fields with its other fields, marked `"custom": true`,
+  and never their values.
   Use `files` for anything shaped like a file (a PEM or SSH key, a service-account JSON, a
   kubeconfig): the variable gets the path of a private temporary file instead of the value. Passed
   in `env`, such a secret still works, and the result adds a note suggesting `files`.

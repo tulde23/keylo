@@ -20,6 +20,7 @@ mod redaction;
 /// A secret's details (never a value), as the store would list them.
 pub(crate) fn info(name: &str, category: Option<&str>) -> SecretInfo {
     SecretInfo {
+        custom_fields: Vec::new(),
         tags: Vec::new(),
         visibility: None,
         name: name.into(),

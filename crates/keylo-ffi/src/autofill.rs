@@ -501,7 +501,7 @@ impl Vault {
             name = format!("{base} {i}");
             i += 1;
         }
-        let summary = self.add(crate::SecretInput { name, folder, type_id: Some("login".into()), fields, notes: None })?;
+        let summary = self.add(crate::SecretInput { name, folder, type_id: Some("login".into()), fields, notes: None, custom_fields: None })?;
         let _ = self.autofill_remember(summary.name.clone(), domain, app_id, app_cert);
         Ok(summary)
     }

@@ -146,6 +146,24 @@ export interface Secret {
   appOnly?: AppOnly | null;
   /** Its tags ("1password" on what came from 1Password). Search finds them ("tag:1password"). */
   tags?: string[];
+  /** Its custom fields' names, in order (values are only in the encrypted value). */
+  customFields?: CustomFieldName[];
+}
+
+/** A custom field's name, and whether it's hidden (masked like a password). */
+export interface CustomFieldName {
+  name: string;
+  hidden: boolean;
+}
+
+/** A custom field with its value: null for a hidden one that wasn't revealed. */
+export interface CustomFieldValue extends CustomFieldName {
+  value: string | null;
+}
+
+/** A custom field to save. */
+export interface CustomFieldInput extends CustomFieldName {
+  value: string;
 }
 
 /** What a change to many secrets' tags did. */
@@ -641,6 +659,8 @@ export interface SaveInput {
   egress?: string[] | null;
   /** A staged file's token: its exact bytes become the main value. */
   valueFile?: string | null;
+  /** Custom fields, in order: omitted/null keeps the stored ones, an array replaces them (empty clears). */
+  customFields?: CustomFieldInput[] | null;
 }
 
 export interface ImportItem {
@@ -1490,6 +1510,8 @@ export const api = {
   copy: (name: string, field?: string, environment: string | null = null) =>
     invoke<number>("copy_field", { name, field: field ?? null, environment }),
   save: (input: SaveInput) => invoke<Secret>("save_secret", { input }),
+  /** A secret's custom fields, in order. `reveal` (identity check) brings hidden values too. */
+  customFields: (name: string, reveal = false) => invoke<CustomFieldValue[]>("custom_fields", { name, reveal }),
   /** A PEM block that lost its line breaks (pasted into a one-line box): re-wrapped, or flagged. */
   checkPem: (text: string) => invoke<PemCheck>("check_pem", { text }),
   pickSecretFile: () => invoke<StagedFile | null>("pick_secret_file"),

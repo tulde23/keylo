@@ -1,7 +1,8 @@
 //! Exports secrets as a CSV another password manager can import: the counterpart of pm_import.
 //!
 //! - **Bitwarden** (`bitwarden`): Bitwarden's own CSV. Logins keep their folder (Keylo's category),
-//!   one-time code and extra fields; keys, notes and other multi-line secrets become secure notes.
+//!   one-time code and extra fields (custom fields included); keys, notes and other multi-line
+//!   secrets become secure notes.
 //! - **Browser** (`browser`): `name,url,username,password,note`, the file Chrome, Edge and Brave
 //!   export, which they, Firefox, Apple Passwords and most password managers import. Logins only;
 //!   anything else that doesn't fit goes in the note.
@@ -228,6 +229,13 @@ fn item_for(info: &SecretInfo, t: Option<&SecretTypeDefinition>, value: &[u8]) -
         item.note_only = true;
     }
     item.extras.extend(multi_line);
+    // Its custom fields, after its type's: in Bitwarden's `fields` column (or its notes, when one
+    // has line breaks), in the note of a browser's CSV.
+    for c in crate::custom_fields::read(value) {
+        if !c.value.trim().is_empty() {
+            item.extras.push((c.name.clone(), Zeroizing::new(c.value.clone())));
+        }
+    }
     if item.password.is_empty() && item.totp.is_empty() && item.extras.is_empty() {
         return Err("No value to export".into());
     }
@@ -302,6 +310,7 @@ mod tests {
 
     fn info(name: &str, type_id: Option<&str>, fields: &[(&str, &str)]) -> SecretInfo {
         SecretInfo {
+            custom_fields: Vec::new(),
             tags: Vec::new(),
             visibility: None,
             name: name.into(),
@@ -360,6 +369,21 @@ mod tests {
         assert_eq!(row[7].as_str(), "https://github.com");
         assert_eq!(row[8].as_str(), "octocat");
         assert_eq!(row[9].as_str(), "hunter22");
+    }
+
+    #[test]
+    fn custom_fields_go_in_bitwardens_fields_column() {
+        let t = type_of("login");
+        let i = info("forum", Some("login"), &[("url", "https://forum.example")]);
+        let value = crate::custom_fields::set(
+            &serde_json::to_vec(&serde_json::json!({"password": "sample-pw"})).unwrap(),
+            &[crate::custom_fields::CustomField::new("Member id", "sample-1", false), crate::custom_fields::CustomField::new("PIN", "sample-2", true)],
+        )
+        .unwrap();
+        let item = item_for(&i, Some(&t), &value).unwrap();
+        let row = bitwarden_row(&item);
+        assert_eq!(row[5].as_str(), "Member id: sample-1\nPIN: sample-2");
+        assert!(browser_row(&item).unwrap()[4].contains("Member id: sample-1"));
     }
 
     #[test]

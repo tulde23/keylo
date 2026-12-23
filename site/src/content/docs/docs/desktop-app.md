@@ -85,7 +85,8 @@ tab isn't there if you use Keylo for passwords only.) The
 access keys cover it. Its label shows how many limits it has, or **App only**. The **History** tab
 has its earlier passwords and its activity: each use and change, and who made it. From the details you can:
 
-- copy the main value or any field (the clipboard clears itself after 30 seconds);
+- copy the main value or any field (the clipboard clears itself after 30 seconds). Custom fields
+  show after the type's own, a hidden one masked until you choose **Show**;
 - show values, edit or pin it. **More** (**…**) has move, push to another vault and delete;
 - click its icon to change its icon and color;
 - add or remove its tags;
@@ -94,8 +95,11 @@ has its earlier passwords and its activity: each use and change, and who made it
 
 **New secret** (Ctrl+N, or ⌘N on a Mac) opens the editor, with a preview of the secret at the top. Pick a type from
 the tiles (or **Something else?** for the rest), name it, and fill in its fields. A password field
-shows how strong it is and has **Generate**, and a saved one-time code shows its current code.
-The bottom of the editor says where it will be saved.
+shows how strong it is and has **Generate**. Numbers someone else gives you, like a card number,
+a PIN or an API key's secret, don't. A saved one-time code shows its current code.
+**Add field** adds a [custom field](/docs/concepts/#custom-fields): give it a name and a value, and
+turn on **Hidden** if it's secret. The arrows reorder them, and **X** removes one. The bottom of the
+editor says where it will be saved.
 
 ## Folders
 

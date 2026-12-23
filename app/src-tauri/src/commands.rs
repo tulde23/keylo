@@ -575,6 +575,44 @@ pub async fn reveal(
     Ok(fields)
 }
 
+/// One custom field, as the window shows it: a hidden one's value only when it was asked for.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomFieldDto {
+    name: String,
+    hidden: bool,
+    value: Option<String>,
+}
+
+/// A secret's custom fields, in order (see keylo_core::custom_fields). Plain ones come with their
+/// values (like a website or host, they show while Keylo is unlocked); hidden ones only with
+/// `reveal`, which needs the identity check like showing a password.
+#[tauri::command]
+pub async fn custom_fields(window: WebviewWindow, state: State<'_, AppState>, name: String, reveal: bool) -> Res<Vec<CustomFieldDto>> {
+    if reveal {
+        ensure(&window, &state, &format!("Keylo: show '{name}'"), true).await?;
+    } else {
+        require_unlocked(&state)?;
+    }
+    let fields = tauri::async_runtime::spawn_blocking({
+        let name = name.clone();
+        move || -> Res<Vec<CustomFieldDto>> {
+            let secret = SecretStore::default().get(&name).map_err(err)?;
+            Ok(keylo_core::custom_fields::read(&secret.value)
+                .iter()
+                .map(|f| CustomFieldDto { name: f.name.clone(), hidden: f.hidden, value: (reveal || !f.hidden).then(|| f.value.clone()) })
+                .collect())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    if reveal && fields.iter().any(|f| f.hidden) {
+        let _ = Activity::default().record_use(&name, "viewed");
+        let _ = keylo_core::access::audit("get", std::slice::from_ref(&name), None, "you (app)");
+    }
+    Ok(fields)
+}
+
 pub(crate) fn read_fields(name: &str, derive: bool, environment: Option<&str>) -> Res<BTreeMap<String, String>> {
     let store = SecretStore::default();
     let info = store.find(name).map_err(err)?.ok_or_else(|| err(Error::NotFound(name.to_string())))?;
@@ -648,9 +686,14 @@ pub async fn copy_field(
         Some(l) => l.main_field().unwrap_or_else(|| "value".into()),
         None => t.as_ref().and_then(|t| t.primary()).map(|p| p.id.clone()).unwrap_or_else(|| "value".into()),
     });
+    // A name that isn't one of its type's fields is one of its custom fields.
+    let custom = matches!((&link, &t), (None, Some(t)) if t.field(&field).is_none())
+        .then(|| info.custom_fields.iter().find(|f| f.name.eq_ignore_ascii_case(&field)).cloned())
+        .flatten();
     // Non-secret fields (host, url, username) copy without the identity check.
     let is_secret = match (&link, &t) {
         (Some(l), _) => l.fields.iter().find(|f| f.id == field).is_none_or(|f| f.secret),
+        (None, Some(_)) if custom.is_some() => custom.as_ref().is_none_or(|f| f.hidden),
         (None, Some(t)) => t.field(&field).is_some_and(|f| f.is_secret()),
         (None, None) => field != "username",
     };
@@ -661,7 +704,15 @@ pub async fn copy_field(
     }
     let fields = tauri::async_runtime::spawn_blocking({
         let name = name.clone();
-        move || read_fields(&name, true, environment.as_deref())
+        let custom = custom.is_some();
+        let field = field.clone();
+        move || -> Res<BTreeMap<String, String>> {
+            if custom {
+                let secret = SecretStore::default().get(&name).map_err(err)?;
+                return Ok(keylo_core::custom_fields::find(&secret.value, &field).map(|f| BTreeMap::from([(field.clone(), f.value.clone())])).unwrap_or_default());
+            }
+            read_fields(&name, true, environment.as_deref())
+        }
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -745,6 +796,10 @@ pub struct SaveInput {
     /// Who may use it: "app" (Keylo app only), "agents", "" (follow its type), or None to keep.
     #[serde(default)]
     visibility: Option<String>,
+    /// Its custom fields, in order: None keeps the stored ones, Some replaces them (empty clears).
+    /// Only a typed secret can have them.
+    #[serde(default)]
+    custom_fields: Option<Vec<keylo_core::custom_fields::CustomField>>,
 }
 
 /// Asks for a fresh approval when a change would let agents and the CLI reach a secret that only the
@@ -838,6 +893,13 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, mut 
     draft.egress = input.egress.clone();
     draft.commands = input.commands.clone();
     draft.visibility = input.visibility.clone();
+    if let Some(custom) = &input.custom_fields {
+        if draft.type_id.is_some() && draft.type_id.as_deref() != Some(links::TYPE_ID) {
+            draft.value = keylo_core::custom_fields::set(&draft.value, custom).map_err(err)?;
+        } else if !custom.is_empty() {
+            return Err("Only a secret with a type can have custom fields. Choose a type for it first.".into());
+        }
+    }
     // "Keep 2FA codes separate": say so before any approval is asked for.
     keylo_core::two_factor::check_draft(&store, &draft, input.original_name.as_deref()).map_err(|e| err(keylo_core::two_factor::in_app(e, "Settings → Security profile")))?;
     if let Some(original) = &input.original_name {

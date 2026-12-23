@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, Copy, Eye, EyeOff, FileUp, Globe, KeyRound, Plus, ShieldCheck, Wand2, X, Timer } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, Copy, Eye, EyeOff, FileUp, Globe, KeyRound, Plus, ShieldCheck, Wand2, X, Timer } from "lucide-react";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
-import { api, formatBytes, message, type StagedFile, type CategorySummary, type Field, type MfaProvider, type MfaReady, type Secret, type SecretType } from "../api";
+import { api, formatBytes, message, type CustomFieldInput, type StagedFile, type CategorySummary, type Field, type MfaProvider, type MfaReady, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
 import CategoryDropdown from "./CategoryDropdown";
 import EgressSuggest from "./EgressSuggest";
@@ -13,6 +13,15 @@ import { PhotoInput, photoRows } from "./PhotoCard";
 import Select from "./Select";
 
 const PLAIN = "";
+
+// Generate is for secrets you choose, like a password. Not for ones someone else issues: a card's
+// number, security code and PIN, a bank account's numbers, an API key's secret, a token.
+const ISSUED: Record<string, string[] | "all"> = { credit_card: "all", bank_account: "all", api_key: ["secret"], jwt: ["token", "refresh_token"] };
+const canGenerate = (typeId: string, fieldId: string) => {
+  const issued = ISSUED[typeId];
+  return !(issued === "all" || issued?.includes(fieldId));
+};
+
 
 
 
@@ -105,6 +114,38 @@ export default function SecretEditor(props: {
   const [otpMenu, setOtpMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
   const linked = !!editing?.linked;
+  // Custom fields: extra fields beyond its type's own. Loaded with their values when editing (the
+  // edit already passed the identity check). `key` keeps each row's identity while it's renamed.
+  type CustomRow = CustomFieldInput & { key: number };
+  const nextKey = useRef(0);
+  const [custom, setCustom] = useState<CustomRow[]>([]);
+  const [customLoaded, setCustomLoaded] = useState<CustomFieldInput[] | null>(editing && !linked && editing.type ? null : []);
+  const [customShown, setCustomShown] = useState<Record<number, boolean>>({});
+  const [customFailed, setCustomFailed] = useState(false);
+  useEffect(() => {
+    if (!editing || linked || !editing.type) return;
+    // Always read from the value (the names kept with its details are only for search), so saving
+    // never clears fields the details didn't list.
+    let live = true;
+    api.customFields(editing.name, true).then((all) => {
+      if (!live) return;
+      const rows = all.map((f) => ({ name: f.name, value: f.value ?? "", hidden: f.hidden }));
+      setCustomLoaded(rows);
+      setCustom(rows.map((r) => ({ ...r, key: nextKey.current++ })));
+    // Unreadable: leave them as they are (saving sends nothing about them, so nothing is cleared).
+    }).catch((e) => { if (live) { setCustomFailed(true); toast(message(e), true); } });
+    return () => { live = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const setCustomRow = (key: number, change: Partial<CustomFieldInput>) => setCustom((rows) => rows.map((r) => (r.key === key ? { ...r, ...change } : r)));
+  const moveCustom = (key: number, by: number) => setCustom((rows) => {
+    const i = rows.findIndex((r) => r.key === key);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= rows.length) return rows;
+    const next = rows.slice();
+    [next[i], next[j]] = [next[j], next[i]];
+    return next;
+  });
+  const customOut = (rows: CustomFieldInput[]) => rows.map(({ name, value, hidden }) => ({ name: name.trim(), value, hidden }));
   // A file chosen for the main value (From file… or dropped): saved as its exact bytes.
   const [file, setFile] = useState<StagedFile | null>(null);
   const [dropping, setDropping] = useState(false);
@@ -217,14 +258,45 @@ export default function SecretEditor(props: {
   const dirty = file !== null || (editing
     ? (JSON.stringify([nonEmpty(fields), name, category, notes]) !== JSON.stringify([nonEmpty(JSON.parse(initial)[0]), ...JSON.parse(initial).slice(1)])
        || icon !== (editing.icon ?? null) || color !== (editing.color ?? null) || typeChanged
-       || JSON.stringify(egress.filter(Boolean)) !== JSON.stringify(editing.egress ?? []))
-    : Object.values(fields).some((v) => v !== "") || name !== "" || category !== (props.folder ?? "") || notes !== "");
+       || JSON.stringify(egress.filter(Boolean)) !== JSON.stringify(editing.egress ?? [])
+       || (customLoaded !== null && JSON.stringify(customOut(custom)) !== JSON.stringify(customOut(customLoaded))))
+    : Object.values(fields).some((v) => v !== "") || name !== "" || category !== (props.folder ?? "") || notes !== "" || custom.length > 0);
   // A new secret, or one changing type, needs its main value; otherwise an empty secret field keeps the
   // stored one. A stored binary value is kept through a type change too.
   // A type without a password (a Web profile, an Identity) saves with plain fields alone: Keylo then
   // keeps a hidden hash of them as its encrypted value.
   const plainOnly = !!type && !formFields.some((f) => f.kind === "Password") && formFields.some((f) => !f.secret && (fields[f.id] ?? "") !== "");
-  const canSave = name.trim() !== "" && (!mainField || mainField.kind === "Image" || plainOnly || (fields[mainField.id] ?? "") !== "" || file !== null || (!!editing && (!typeChanged || !!storedBinary)));
+  // Only a typed secret (not a plain value or a link) holds custom fields.
+  const customAllowed = !linked && typeId !== PLAIN;
+  // A plain secret can't hold custom fields, but it can become a type that does: a login when it
+  // has a username (so the username keeps its place), otherwise a secure note. Not for a file's
+  // bytes, which only a plain secret or a document holds.
+  const plainTarget = (fields.username ?? props.values?.username ?? "").trim() ? "login" : "note";
+  const canBecomeTyped = !linked && typeId === PLAIN && !storedBinary && !(file && file.text === null);
+  const becomeTyped = () => {
+    if (editing) {
+      changeType(plainTarget);
+    } else {
+      const main = fieldsOf(plainTarget).find((f) => f.main);
+      setFields((f) => {
+        const next: Record<string, string> = { ...f };
+        if (main && f.value) next[main.id] = f.value;
+        delete next.value;
+        return next;
+      });
+      setTypeId(plainTarget);
+    }
+    setCustom((rows) => [...rows, { name: "", value: "", hidden: false, key: nextKey.current++ }]);
+  };
+  const customNames = custom.map((r) => r.name.trim().toLowerCase());
+  const customProblem = !customAllowed ? null
+    : customNames.some((n) => n === "") ? "Give every custom field a name."
+    : customNames.some((n, i) => customNames.indexOf(n) !== i) ? "Two custom fields have the same name."
+    : custom.some((r) => /[:\r\n]/.test(r.name) || r.name.trim().startsWith("_")) ? "A custom field's name can't contain \":\" or start with \"_\"."
+    : custom.some((r) => formFields.some((f) => f.id.toLowerCase() === r.name.trim().toLowerCase() || f.label.toLowerCase() === r.name.trim().toLowerCase()))
+      ? `${type?.name ?? "This type"} already has a field with that name. Choose another name.`
+    : null;
+  const canSave = customProblem === null && (customAllowed ? customLoaded !== null || customFailed : true) && name.trim() !== "" && (!mainField || mainField.kind === "Image" || plainOnly || (fields[mainField.id] ?? "") !== "" || file !== null || (!!editing && (!typeChanged || !!storedBinary)));
 
   /** A file for the main value: a small text file fills the field as text; anything else is kept as bytes. */
   const useFile = (staged: StagedFile | null) => {
@@ -279,6 +351,8 @@ export default function SecretEditor(props: {
         color,
         egress: egress.map((r) => r.trim()).filter(Boolean),
         valueFile: file?.token ?? null,
+        // The whole list when it can have them (an empty one clears them); none for a plain value.
+        customFields: customAllowed && customLoaded !== null ? customOut(custom) : null,
       }),
     );
     setBusy(false);
@@ -503,7 +577,7 @@ export default function SecretEditor(props: {
                       aria-label={shown[f.id] ? "Hide" : "Show"}>
                       {shown[f.id] ? <EyeOff size={16} /> : <Eye size={16} />}
                     </button>
-                    {f.kind === "Password" && (
+                    {f.kind === "Password" && canGenerate(typeId, f.id) && (
                       <button type="button" className="button small ed-generate" onClick={() => generate(f.id)} title="Make a strong random password">
                         <Wand2 size={14} /> Generate
                       </button>
@@ -565,6 +639,77 @@ export default function SecretEditor(props: {
             <small className="muted">Photos are encrypted. Everything else here can be searched.</small>
           </div>
         )}
+        </section>
+        )}
+
+        {canBecomeTyped && custom.length === 0 && (
+        <section className="ed-section ed-custom" aria-label="Custom fields">
+          <div className="ed-custom-head">
+            <span className="ed-custom-title">Custom fields</span>
+            <small className="muted">A plain secret holds one value. To add fields like a member number or a security answer, make it a {plainTarget === "login" ? "login" : "secure note"} first. Its value and username come along.</small>
+          </div>
+          <button type="button" className="button small add-row" onClick={becomeTyped}>
+            <Plus size={14} /> Make it a {plainTarget === "login" ? "login" : "secure note"} and add a field
+          </button>
+        </section>
+        )}
+
+        {!linked && (customAllowed || custom.length > 0) && (
+        <section className="ed-section ed-custom" aria-label="Custom fields">
+          <div className="ed-custom-head">
+            <span className="ed-custom-title">Custom fields</span>
+            <small className="muted">Extra details this type has no place for, like a member number or a security answer. Hidden ones are masked like a password.</small>
+          </div>
+          {!customAllowed && (
+            <p className="warning small-text"><AlertTriangle size={13} /> A plain value can't have custom fields. Choose a type to keep them.</p>
+          )}
+          {customLoaded === null && !customFailed && <p className="muted small-text">Loading custom fields…</p>}
+          {customFailed && <p className="warning small-text"><AlertTriangle size={13} /> Couldn't read its custom fields. Saving leaves them as they are.</p>}
+          {custom.map((r, i) => (
+            <div className="ed-custom-row" key={r.key}>
+              <input className="ed-custom-name" value={r.name} onChange={(e) => setCustomRow(r.key, { name: e.target.value })}
+                placeholder="Name" maxLength={64} spellCheck={false} autoComplete="off" aria-label={`Custom field ${i + 1} name`}
+                autoFocus={r.name === "" && r.value === "" && i === custom.length - 1} />
+              <div className="input-group ed-custom-value">
+                {r.value.includes("\n") ? (
+                  <textarea value={r.value} rows={3} onChange={(e) => setCustomRow(r.key, { value: e.target.value })} spellCheck={false}
+                    autoComplete="off" aria-label={`${r.name || "Custom field"} value`}
+                    className={r.hidden ? `mono${customShown[r.key] ? "" : " masked"}` : ""}
+                    {...(r.hidden && !customShown[r.key] ? { onCopy: (e: React.ClipboardEvent) => e.preventDefault(), onCut: (e: React.ClipboardEvent) => e.preventDefault() } : {})} />
+                ) : (
+                  <input type={r.hidden && !customShown[r.key] ? "password" : "text"} value={r.value}
+                    onChange={(e) => setCustomRow(r.key, { value: e.target.value })} placeholder="Value"
+                    spellCheck={false} autoComplete="off" aria-label={`${r.name || "Custom field"} value`} className={r.hidden ? "mono" : ""} />
+                )}
+                {r.hidden && (
+                  <button type="button" className="icon-button" onClick={() => setCustomShown((s) => ({ ...s, [r.key]: !s[r.key] }))}
+                    aria-label={customShown[r.key] ? "Hide" : "Show"}>
+                    {customShown[r.key] ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                )}
+              </div>
+              <div className="ed-custom-actions">
+                <label className="ed-custom-hidden" title="Masked like a password, and copied behind the identity check">
+                  <input type="checkbox" role="switch" className="switch" checked={r.hidden}
+                    onChange={(e) => setCustomRow(r.key, { hidden: e.target.checked })} aria-label={`Hide ${r.name || "this field"}`} />
+                  <span className="small-text">Hidden</span>
+                </label>
+                <button type="button" className="icon-button small" onClick={() => moveCustom(r.key, -1)} disabled={i === 0}
+                  aria-label={`Move ${r.name || "this field"} up`} title="Move up"><ArrowUp size={15} /></button>
+                <button type="button" className="icon-button small" onClick={() => moveCustom(r.key, 1)} disabled={i === custom.length - 1}
+                  aria-label={`Move ${r.name || "this field"} down`} title="Move down"><ArrowDown size={15} /></button>
+                <button type="button" className="icon-button small" onClick={() => setCustom((rows) => rows.filter((x) => x.key !== r.key))}
+                  aria-label={`Remove ${r.name || "this field"}`} title="Remove"><X size={15} /></button>
+              </div>
+            </div>
+          ))}
+          {customProblem && custom.length > 0 && <p className="warning small-text"><AlertTriangle size={13} /> {customProblem}</p>}
+          {customAllowed && (
+            <button type="button" className="button small add-row" disabled={customLoaded === null || custom.length >= 64}
+              onClick={() => setCustom((rows) => [...rows, { name: "", value: "", hidden: false, key: nextKey.current++ }])}>
+              <Plus size={14} /> Add field
+            </button>
+          )}
         </section>
         )}
 

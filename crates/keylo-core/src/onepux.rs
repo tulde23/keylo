@@ -1,8 +1,9 @@
 //! 1Password's own export, 1PUX: a zip with the whole account in `export.data` (JSON). Unlike
 //! 1Password's CSV it keeps vaults and each item's kind, so the import keeps them too: each vault
 //! becomes a folder, each item becomes the Keylo type that matches its category (a login, a card, a
-//! bank account, a server…), and its tags are kept. Categories Keylo has no type for (a passport,
-//! a membership…) come in as secure notes with every field written out, so nothing is lost.
+//! bank account, a server…), and its tags are kept. Fields a type has no place for come in as the
+//! secret's custom fields. Categories Keylo has no type for (a passport, a membership…) come in as
+//! secure notes with every field as a custom field, so nothing is lost.
 //!
 //! Read through the password import (`pm_import`), so the preview, "already there" and choices work
 //! as for a CSV. Attached files aren't read (a Document item is listed as not imported).
@@ -13,7 +14,7 @@ use std::path::Path;
 use serde_json::Value;
 use zeroize::Zeroizing;
 
-use crate::pm_import::{card_brand, expiry, Entry, SkippedRow, TypedFields};
+use crate::pm_import::{card_brand, expiry, push_with_custom_fields, CustomField, Entry, SkippedRow, TypedFields};
 use crate::{bail, Error, Result};
 
 /// The most `export.data` Keylo reads (an export of tens of thousands of items is well under this).
@@ -175,6 +176,8 @@ struct Field {
     value: Zeroizing<String>,
     /// A one-time code setup ("otpauth://…" or a bare secret).
     totp: bool,
+    /// Concealed in 1Password (a password, a security answer, a key).
+    hidden: bool,
 }
 
 /// A field's value as text. 1Password wraps each in an object naming its kind:
@@ -231,6 +234,7 @@ fn fields_of(details: &Value) -> Vec<Field> {
             label: name.to_string(),
             value: Zeroizing::new(value.to_string()),
             totp: false,
+            hidden: f["fieldType"].as_str() == Some("P"),
         });
     }
     for section in details["sections"].as_array().into_iter().flatten() {
@@ -246,6 +250,7 @@ fn fields_of(details: &Value) -> Vec<Field> {
                 label,
                 value: Zeroizing::new(value),
                 totp: kind == "totp",
+                hidden: matches!(kind, "concealed" | "totp" | "sshKey"),
             });
             // An SSH key's public half sits in the same value.
             if kind == "sshKey" {
@@ -256,6 +261,7 @@ fn fields_of(details: &Value) -> Vec<Field> {
                         label: "Public key".into(),
                         value: Zeroizing::new(public.trim().to_string()),
                         totp: false,
+                        hidden: false,
                     });
                 }
             }
@@ -400,24 +406,14 @@ pub(crate) fn read_data(text: &str) -> Result<(String, Vec<Entry>, Vec<SkippedRo
                     },
                 }
 
-                // What's left: written into a note's text; for anything else, named as left out
-                // (a hidden value is never put in the notes, which aren't encrypted everywhere).
+                // What's left comes in as custom fields (a concealed one hidden): for a kind Keylo
+                // has no type for, a secure note holding them.
                 let rest: Vec<&Field> = fields.iter().zip(&used).filter(|(_, u)| !**u).map(|(f, _)| f).collect();
-                if e.note_only {
-                    let mut lines: Vec<String> = rest.iter().map(|f| format!("{}: {}", if f.label.is_empty() { "Field" } else { &f.label }, f.value.as_str())).collect();
-                    if !e.notes.trim().is_empty() {
-                        lines.push(String::new());
-                        lines.push(e.notes.trim().to_string());
-                    }
-                    e.notes = Zeroizing::new(lines.join("\n").trim().to_string());
-                    if e.notes.is_empty() {
-                        e.notes = Zeroizing::new(title.clone());
-                    }
-                } else if !rest.is_empty() {
-                    let names: Vec<&str> = rest.iter().map(|f| if f.label.is_empty() { "a field" } else { f.label.as_str() }).collect();
-                    e.warnings.push(format!("Left out (Keylo has no place for it): {}.", names.join(", ")));
+                let custom = rest.iter().map(|f| CustomField::new(&f.label, &f.value, f.hidden)).collect();
+                if e.note_only && e.notes.trim().is_empty() && rest.is_empty() {
+                    e.notes = Zeroizing::new(title.clone());
                 }
-                entries.push(e);
+                push_with_custom_fields(&mut entries, e, custom);
             }
         }
     }
@@ -483,7 +479,10 @@ mod tests {
         assert_eq!((gh.folder.as_str(), gh.username.as_str(), gh.password.as_str()), ("Personal", "octocat", "pw-1"));
         assert!(gh.totp.starts_with("otpauth://totp/Keylo?secret=JBSWY3DPEHPK3PXP"));
         assert_eq!(gh.tags, ["dev", "Work/Code"]);
-        assert_eq!(gh.warnings, ["Left out (Keylo has no place for it): Security question."]);
+        // Its concealed field comes in as a hidden custom field, never in its notes.
+        assert!(!gh.notes.contains("blue"));
+        assert_eq!(gh.custom.len(), 1);
+        assert!(gh.custom[0].name == "Security question" && gh.custom[0].value == "blue" && gh.custom[0].hidden);
 
         let (type_id, f) = entries[1].typed.as_ref().unwrap();
         assert_eq!(type_id, "credit_card");
@@ -494,7 +493,7 @@ mod tests {
 
         assert!(entries[2].note_only && entries[2].folder == "Work");
         assert!(entries[3].note_only, "a passport comes in as a note");
-        assert_eq!(entries[3].notes.as_str(), "number: X123");
+        assert_eq!((entries[3].custom[0].name.as_str(), entries[3].custom[0].value.as_str()), ("number", "X123"));
 
         let (type_id, f) = entries[4].typed.as_ref().unwrap();
         assert_eq!((type_id.as_str(), f.0.get("password").map(String::as_str)), ("password", Some("1234")));

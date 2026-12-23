@@ -1,6 +1,6 @@
 import { useNavigation, usePreventRemove, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { FieldKind, type FieldDef } from 'keylo-rn';
+import { FieldKind, type CustomFieldRecord, type FieldDef } from 'keylo-rn';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -17,7 +17,7 @@ import { useSession } from '../session';
 import { useTheme } from '../theme';
 import FolderField from '../FolderField';
 import { PLAIN, TypeField, TypePicker } from '../TypePicker';
-import { Icon } from '../ui';
+import { Icon, ThemedSwitch } from '../ui';
 import { DialogHost, showAlert } from '../Dialog';
 import { paint } from './BackupScreen';
 
@@ -51,6 +51,10 @@ export default function EditScreen() {
   /** Why the name can't be saved, shown under the field. */
   const [nameError, setNameError] = useState<string>();
   const nameInput = useRef<TextInput>(null);
+  /** Its custom fields (a typed secret's extra fields), in order. */
+  const [custom, setCustom] = useState<CustomRow[]>([]);
+  /** The custom fields as they opened, to tell whether they changed. */
+  const customOpened = useRef(customSnapshot([]));
 
   useEffect(() => {
     if (!editing) return;
@@ -69,6 +73,13 @@ export default function EditScreen() {
       }
       setValues(v);
       setIsSet(set);
+      const rows = (d.customFields ?? []).map((c) => ({
+        key: nextKey++, name: c.name, value: c.value ?? '', hidden: c.hidden,
+        // A hidden one comes without its value: left blank, it keeps the stored one.
+        original: c.hidden ? c.name : undefined,
+      }));
+      setCustom(rows);
+      customOpened.current = customSnapshot(rows);
       opened.current = snapshot(d.summary.typeId ?? '', d.summary.title, d.summary.folder ?? '', d.notes ?? '', v);
     } catch (e) {
       showAlert('Keylo', errorText(e));
@@ -92,7 +103,28 @@ export default function EditScreen() {
       // Editing: a blank secret field keeps its value; a non-secret field is always sent (so it can be cleared).
       if (f.secret ? !!v : v !== undefined || !editing) fields.set(f.id, f.kind === FieldKind.Url && !f.secret ? withHttps(v ?? '') : v ?? '');
     }
-    const input = { name: name.trim(), folder: folder.trim() || undefined, typeId: type.id || undefined, fields, notes: notes.trim() || undefined };
+    // Custom fields (a typed secret only): the whole list. A hidden one left blank keeps its stored
+    // value; renamed, that value is read first under its old name.
+    let customFields: CustomFieldRecord[] | undefined;
+    if (type.id) {
+      try {
+        customFields = custom
+          .filter((c) => c.name.trim() !== '' || c.value !== '')
+          .map((c) => {
+            const name = c.name.trim();
+            if (c.value === '' && c.original !== undefined && editing) {
+              if (name.toLowerCase() === c.original.toLowerCase()) return { name, value: undefined, hidden: c.hidden };
+              return { name, value: getVault().fieldValue(editing, c.original), hidden: c.hidden };
+            }
+            return { name, value: c.value, hidden: c.hidden };
+          });
+      } catch (e) {
+        showAlert("Couldn't save", errorText(e));
+        return;
+      }
+      if (!editing && customFields.length === 0) customFields = undefined;
+    }
+    const input = { name: name.trim(), folder: folder.trim() || undefined, typeId: type.id || undefined, fields, notes: notes.trim() || undefined, customFields };
     if (!input.name) {
       setNameError('Give it a name.');
       nameInput.current?.focus();
@@ -135,12 +167,12 @@ export default function EditScreen() {
   saveRef.current = save;
 
   // Leaving with unsaved changes (Cancel, Android's back, a swipe) asks first. Saving leaves freely.
-  const dirty = opened.current !== undefined && opened.current !== snapshot(typeId, name, folder, notes, values);
+  const dirty = opened.current !== undefined && (opened.current !== snapshot(typeId, name, folder, notes, values) || customOpened.current !== customSnapshot(custom));
   // The phone's own password manager (Google's on Android, Apple's Passwords on iOS) offers to save
   // a password whenever a password field that still holds text leaves the screen. Keylo is the
   // password manager, so before the screen goes the fields are emptied (on screen only: what's saved
   // is already saved) and Android's autofill session is dropped.
-  const holdsPassword = type.fields.some((f) => f.kind === FieldKind.Password && !!values[f.id]);
+  const holdsPassword = type.fields.some((f) => f.kind === FieldKind.Password && !!values[f.id]) || custom.some((c) => c.hidden && !!c.value);
   const [leaving, setLeaving] = useState(false);
   usePreventRemove(!leaving && (dirty || holdsPassword || busy), ({ data }) => {
     const go = () => {
@@ -203,7 +235,7 @@ export default function EditScreen() {
         {/* Values are kept by field id, so switching type keeps the ones the new type also has. */}
         {type.fields.filter((f) => f.kind !== FieldKind.Image).map((f) => (
           <Field key={`${type.id}:${f.id}`} def={f} value={values[f.id] ?? ''} blank={leaving} wasSet={!!editing && !!isSet[f.id]} secretName={editing} onChange={(v) => setValues({ ...values, [f.id]: v })}
-            onGenerate={f.kind === FieldKind.Password ? () => setGenerating(f.id) : undefined} />
+            onGenerate={f.kind === FieldKind.Password && canGenerate(type.id, f.id) ? () => setGenerating(f.id) : undefined} />
         ))}
         {photoRows(type.fields.filter((f) => f.kind === FieldKind.Image)).map((row) => (
           <View key={row.title}>
@@ -217,6 +249,23 @@ export default function EditScreen() {
             </View>
           </View>
         ))}
+
+        {!!type.id ? (
+          <CustomFields rows={custom} onChange={setCustom} secretName={editing} blank={leaving} />
+        ) : (
+          // A plain secret holds one value and can't have custom fields. A new one becomes a secure
+          // note, its value carried over; a saved one's value isn't loaded here, so changing its
+          // type means entering the value again (as for any type change on the phone).
+          <PlainCustomFields
+            canConvert={!editing}
+            onConvert={() => {
+              const { value, ...rest } = values;
+              setValues(value ? { ...rest, note: value } : rest);
+              setTypeId('note');
+              setCustom([...custom, { key: nextKey++, name: '', value: '', hidden: false }]);
+            }}
+          />
+        )}
 
         <Text style={[styles.section, { color: t.muted }]}>Notes</Text>
         <TextInput style={[input, { minHeight: 88, textAlignVertical: 'top' }]} value={notes} onChangeText={setNotes} multiline placeholder="Optional" placeholderTextColor={t.muted}
@@ -243,6 +292,129 @@ export default function EditScreen() {
       />
       {/* Shown as a sheet: on iPhone, dialogs from the app's root can't show over it. */}
       <DialogHost />
+    </View>
+  );
+}
+
+/** A custom field as the editor holds it. `original`: a stored hidden field's name, whose value
+ *  wasn't read (left blank, it's kept). */
+type CustomRow = { key: number; name: string; value: string; hidden: boolean; original?: string };
+// Generate is for secrets you choose, like a password. Not for ones someone else issues: a card's
+// number, security code and PIN, a bank account's numbers, an API key's secret, a token.
+const ISSUED: Record<string, string[] | "all"> = { credit_card: "all", bank_account: "all", api_key: ["secret"], jwt: ["token", "refresh_token"] };
+const canGenerate = (typeId: string, fieldId: string) => {
+  const issued = ISSUED[typeId];
+  return !(issued === "all" || issued?.includes(fieldId));
+};
+
+let nextKey = 1;
+
+function customSnapshot(rows: CustomRow[]): string {
+  return JSON.stringify(rows.filter((r) => r.name.trim() || r.value).map((r) => [r.name.trim(), r.value, r.hidden]));
+}
+
+/** A typed secret's custom fields: each a name, a value and whether it's hidden (masked, like a
+ *  password); remove one, or add another. Keylo checks the names when it saves. */
+function PlainCustomFields({ canConvert, onConvert }: { canConvert: boolean; onConvert: () => void }) {
+  const t = useTheme();
+  return (
+    <View>
+      <Text style={[styles.section, { color: t.muted }]}>Custom fields</Text>
+      <Text style={{ color: t.muted, fontSize: 13, marginBottom: 6 }}>
+        {canConvert
+          ? 'A plain secret holds one value. To add fields like a member number or a security answer, make it a secure note. Its value comes along.'
+          : "A plain secret holds one value. To add fields, change its Type above, then enter its value again."}
+      </Text>
+      {canConvert && (
+        <View style={styles.fieldActions}>
+          <Pressable testID="plain-to-note" accessibilityRole="button" onPress={onConvert} hitSlop={6} style={styles.fieldAction}>
+            <Icon name="add" size={16} color={t.accent} />
+            <Text style={{ color: t.accent, fontSize: 15, fontWeight: '600' }}>Make it a secure note and add a field</Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function CustomFields({ rows, onChange, secretName, blank }: { rows: CustomRow[]; onChange: (rows: CustomRow[]) => void; secretName?: string; blank?: boolean }) {
+  const t = useTheme();
+  const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
+  const update = (key: number, change: Partial<CustomRow>) => onChange(rows.map((r) => (r.key === key ? { ...r, ...change } : r)));
+  return (
+    <View>
+      <Text style={[styles.section, { color: t.muted }]}>Custom fields</Text>
+      {rows.map((r, i) => (
+        <CustomFieldRow key={r.key} row={r} index={i} input={input} secretName={secretName} blank={blank}
+          onChange={(change) => update(r.key, change)} onRemove={() => onChange(rows.filter((x) => x.key !== r.key))} />
+      ))}
+      <View style={styles.fieldActions}>
+        <Pressable testID="add-custom-field" accessibilityRole="button" onPress={() => onChange([...rows, { key: nextKey++, name: '', value: '', hidden: false }])} hitSlop={6} style={styles.fieldAction}>
+          <Icon name="add" size={16} color={t.accent} />
+          <Text style={{ color: t.accent, fontSize: 15, fontWeight: '600' }}>Add field</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function CustomFieldRow({ row, index, input, secretName, blank, onChange, onRemove }: {
+  row: CustomRow; index: number; input: object[]; secretName?: string; blank?: boolean; onChange: (change: Partial<CustomRow>) => void; onRemove: () => void;
+}) {
+  const t = useTheme();
+  const [shown, setShown] = useState(false);
+  /** A stored hidden value, read only when asked for (Show current). */
+  const [current, setCurrent] = useState<string>();
+  const label = row.name.trim() || `Custom field ${index + 1}`;
+  const showCurrent = () => {
+    if (current !== undefined) return setCurrent(undefined);
+    if (!secretName || row.original === undefined) return;
+    try {
+      setCurrent(getVault().fieldValue(secretName, row.original));
+    } catch (e) {
+      showAlert("Couldn't show it", errorText(e));
+    }
+  };
+  const kept = row.original !== undefined && row.value === '';
+  return (
+    <View style={[styles.customRow, { borderColor: t.border }]} testID={`custom-field-${index}`}>
+      <View style={styles.urlRow}>
+        <TextInput testID={`custom-name-${index}`} style={[input, { flex: 1 }]} value={row.name} onChangeText={(v) => onChange({ name: v })}
+          placeholder="Field name" placeholderTextColor={t.muted} autoCapitalize="sentences" autoCorrect={false}
+          importantForAutofill="no" autoComplete="off" textContentType="none" accessibilityLabel={`Name of ${label}`} />
+        <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${label}`} hitSlop={8} onPress={onRemove} testID={`custom-remove-${index}`}>
+          <Icon name="trash" size={18} color={t.muted} />
+        </Pressable>
+      </View>
+      <TextInput testID={`custom-value-${index}`} style={input} value={blank && row.hidden ? '' : row.value} onChangeText={(v) => onChange({ value: v })}
+        placeholder={kept ? 'Unchanged' : 'Value'} placeholderTextColor={t.muted}
+        secureTextEntry={row.hidden && !shown} autoCapitalize="none" autoCorrect={false} spellCheck={false}
+        keyboardType={row.hidden ? 'default' : Platform.OS === 'android' ? 'visible-password' : 'default'}
+        importantForAutofill="no" autoComplete="off" textContentType="none"
+        accessibilityLabel={`Value of ${label}`} accessibilityHint={kept ? 'Leave blank to keep the current one' : undefined} />
+      {kept && current !== undefined && (
+        <Text selectable style={[styles.current, { color: t.text, backgroundColor: t.surface, borderColor: t.border }]} accessibilityLabel={`Current value of ${label}: ${current}`}>
+          {current || '(empty)'}
+        </Text>
+      )}
+      <View style={styles.fieldActions}>
+        <View style={styles.fieldAction}>
+          <Text style={{ color: t.text, fontSize: 15 }}>Hidden</Text>
+          <ThemedSwitch value={row.hidden} onValueChange={(on) => onChange({ hidden: on })} accessibilityLabel={`Hide ${label}, like a password`} testID={`custom-hidden-${index}`} />
+        </View>
+        {row.hidden && !!row.value && (
+          <Pressable accessibilityRole="button" onPress={() => setShown(!shown)} hitSlop={6} style={styles.fieldAction}>
+            <Icon name={shown ? 'eyeOff' : 'eye'} size={16} color={t.muted} />
+            <Text style={{ color: t.muted, fontSize: 15 }}>{shown ? 'Hide' : 'Show'}</Text>
+          </Pressable>
+        )}
+        {kept && !!secretName && (
+          <Pressable accessibilityRole="button" onPress={showCurrent} hitSlop={6} style={styles.fieldAction}>
+            <Icon name={current !== undefined ? 'eyeOff' : 'eye'} size={16} color={t.muted} />
+            <Text style={{ color: t.muted, fontSize: 15 }}>{current !== undefined ? 'Hide current' : 'Show current'}</Text>
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
@@ -486,6 +658,7 @@ const styles = StyleSheet.create({
   current: { marginTop: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, fontFamily: 'monospace' },
   urlRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
   fieldAction: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
+  customRow: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, marginBottom: 6, gap: 8 },
   photo: { aspectRatio: 85.6 / 54, borderRadius: 10, borderWidth: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   chip: { paddingHorizontal: 16, minHeight: 44, paddingVertical: 8, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
 });

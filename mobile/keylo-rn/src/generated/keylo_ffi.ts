@@ -1359,6 +1359,63 @@ const FfiConverterTypeConflictCopy = (() => {
 })();
 
 /**
+ * A custom field: an extra field a secret has beyond its type's own.
+ */
+export type CustomFieldRecord = {
+    name: string,
+    /**
+     * Its value. In a [`SecretDetail`], None for a hidden one. In a [`SecretInput`], None keeps the
+     * stored value of the field with this name (a hidden one you didn't reveal).
+     */
+    value?: string,
+    /**
+     * Shown masked and read behind the identity check, like a password.
+     */
+    hidden: boolean
+}
+
+/**
+ * Generated factory for {@link CustomFieldRecord} record objects.
+ */
+export const CustomFieldRecord = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<CustomFieldRecord, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<CustomFieldRecord>,
+    });
+})();
+
+const FfiConverterTypeCustomFieldRecord = (() => {
+    type TypeName = CustomFieldRecord;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                value: FfiConverterOptionalString.readFromCursor(c), 
+                hidden: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterOptionalString.writeIntoCursor(value.value, c);
+            FfiConverterBool.writeIntoCursor(value.hidden, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterOptionalString.allocationSize(value.value) +
+             FfiConverterBool.allocationSize(value.hidden);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * One secret in a group (no values).
  */
 export type DoctorMember = {
@@ -4166,7 +4223,12 @@ const FfiConverterTypeRestoreReport = (() => {
 export type SecretDetail = {
     summary: SecretSummary,
     notes?: string,
-    fields: Array<FieldInfo>
+    fields: Array<FieldInfo>,
+    /**
+     * Its custom fields, in order (keylo_core::custom_fields). A hidden one comes without its value:
+     * read it with [`Vault::field_value`] (its name as the field id), like a password.
+     */
+    customFields: Array<CustomFieldRecord>
 }
 
 /**
@@ -4192,18 +4254,21 @@ const FfiConverterTypeSecretDetail = (() => {
             return {
                 summary: FfiConverterTypeSecretSummary.readFromCursor(c), 
                 notes: FfiConverterOptionalString.readFromCursor(c), 
-                fields: FfiConverterSequenceTypeFieldInfo.readFromCursor(c)
+                fields: FfiConverterSequenceTypeFieldInfo.readFromCursor(c), 
+                customFields: FfiConverterSequenceTypeCustomFieldRecord.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterTypeSecretSummary.writeIntoCursor(value.summary, c);
             FfiConverterOptionalString.writeIntoCursor(value.notes, c);
             FfiConverterSequenceTypeFieldInfo.writeIntoCursor(value.fields, c);
+            FfiConverterSequenceTypeCustomFieldRecord.writeIntoCursor(value.customFields, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterTypeSecretSummary.allocationSize(value.summary) +
              FfiConverterOptionalString.allocationSize(value.notes) +
-             FfiConverterSequenceTypeFieldInfo.allocationSize(value.fields);
+             FfiConverterSequenceTypeFieldInfo.allocationSize(value.fields) +
+             FfiConverterSequenceTypeCustomFieldRecord.allocationSize(value.customFields);
             
         }
     };
@@ -4227,7 +4292,12 @@ export type SecretInput = {
      * Field values by id. When editing, a field left out keeps its value and an empty one clears it.
      */
     fields: Map<string, string>,
-    notes?: string
+    notes?: string,
+    /**
+     * Its custom fields, in order: None keeps the stored ones (or none, for a new secret), Some
+     * replaces them (an empty list clears them). Only a secret with a type can have them.
+     */
+    customFields?: Array<CustomFieldRecord>
 }
 
 /**
@@ -4235,6 +4305,7 @@ export type SecretInput = {
  */
 export const SecretInput = (() => {
     const defaults = () => ({
+        customFields: undefined
     });
     const create = (() => {
         return uniffiCreateRecord<SecretInput, ReturnType<typeof defaults>>(defaults);
@@ -4255,7 +4326,8 @@ const FfiConverterTypeSecretInput = (() => {
                 folder: FfiConverterOptionalString.readFromCursor(c), 
                 typeId: FfiConverterOptionalString.readFromCursor(c), 
                 fields: FfiConverterMapStringString.readFromCursor(c), 
-                notes: FfiConverterOptionalString.readFromCursor(c)
+                notes: FfiConverterOptionalString.readFromCursor(c), 
+                customFields: FfiConverterOptionalSequenceTypeCustomFieldRecord.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -4264,13 +4336,15 @@ const FfiConverterTypeSecretInput = (() => {
             FfiConverterOptionalString.writeIntoCursor(value.typeId, c);
             FfiConverterMapStringString.writeIntoCursor(value.fields, c);
             FfiConverterOptionalString.writeIntoCursor(value.notes, c);
+            FfiConverterOptionalSequenceTypeCustomFieldRecord.writeIntoCursor(value.customFields, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.name) +
              FfiConverterOptionalString.allocationSize(value.folder) +
              FfiConverterOptionalString.allocationSize(value.typeId) +
              FfiConverterMapStringString.allocationSize(value.fields) +
-             FfiConverterOptionalString.allocationSize(value.notes);
+             FfiConverterOptionalString.allocationSize(value.notes) +
+             FfiConverterOptionalSequenceTypeCustomFieldRecord.allocationSize(value.customFields);
             
         }
     };
@@ -10321,8 +10395,14 @@ const FfiConverterSequenceTypePaperSkip = new FfiConverterArray(FfiConverterType
 // FfiConverter for Array<FieldInfo>
 const FfiConverterSequenceTypeFieldInfo = new FfiConverterArray(FfiConverterTypeFieldInfo);
 
+// FfiConverter for Array<CustomFieldRecord>
+const FfiConverterSequenceTypeCustomFieldRecord = new FfiConverterArray(FfiConverterTypeCustomFieldRecord);
+
 // FfiConverter for Map<string, string>
 const FfiConverterMapStringString = new FfiConverterMap(FfiConverterString, FfiConverterString);
+
+// FfiConverter for Array<CustomFieldRecord> | undefined
+const FfiConverterOptionalSequenceTypeCustomFieldRecord = new FfiConverterOptional(FfiConverterSequenceTypeCustomFieldRecord);
 
 // FfiConverter for Array<FieldDef>
 const FfiConverterSequenceTypeFieldDef = new FfiConverterArray(FfiConverterTypeFieldDef);
@@ -10914,6 +10994,7 @@ export default Object.freeze({
     FfiConverterTypeBackupResult,
     FfiConverterTypeCodeBesidePassword,
     FfiConverterTypeConflictCopy,
+    FfiConverterTypeCustomFieldRecord,
     FfiConverterTypeDoctorGroup,
     FfiConverterTypeDoctorMember,
     FfiConverterTypeDoctorMergePreview,

@@ -234,6 +234,8 @@ fn texts(s: &SecretInfo) -> Texts<'_> {
         other.push(t.clone());
     }
     other.extend(s.tags.iter().cloned());
+    // Custom fields' names (never their values, which are only in the encrypted value).
+    other.extend(s.custom_fields.iter().map(|f| f.name.clone()));
     if let Some(kind) = &s.binary {
         // "binary", "file" or the kind ("PKCS#12", "keystore") finds secrets holding a file's bytes.
         other.push(format!("binary file {kind}"));
@@ -478,6 +480,15 @@ mod tests {
         assert_eq!(names(rank(&v, Some("1password"))), vec!["Personal/bank"], "other words match tags too");
         assert_eq!(names(rank(&v, Some("tag:workstuff"))), vec!["Personal/bank"]);
         assert!(rank(&v, Some("tag:github")).is_empty(), "tag: looks at tags only");
+    }
+
+    #[test]
+    fn custom_field_names() {
+        let mut v = vault();
+        let mut bank = info("Personal/bank", Some("login"), None, None);
+        bank.custom_fields = vec![crate::custom_fields::CustomFieldName { name: "Member number".into(), hidden: false }];
+        v.push(bank);
+        assert_eq!(names(rank(&v, Some("member number"))), vec!["Personal/bank"]);
     }
 
     #[test]

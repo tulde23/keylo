@@ -5222,6 +5222,81 @@ public func FfiConverterTypeConflictCopy_lower(_ value: ConflictCopy) -> RustBuf
 }
 
 
+/**
+ * A custom field: an extra field a secret has beyond its type's own.
+ */
+public struct CustomFieldRecord: Equatable, Hashable {
+    public var name: String
+    /**
+     * Its value. In a [`SecretDetail`], None for a hidden one. In a [`SecretInput`], None keeps the
+     * stored value of the field with this name (a hidden one you didn't reveal).
+     */
+    public var value: String?
+    /**
+     * Shown masked and read behind the identity check, like a password.
+     */
+    public var hidden: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, 
+        /**
+         * Its value. In a [`SecretDetail`], None for a hidden one. In a [`SecretInput`], None keeps the
+         * stored value of the field with this name (a hidden one you didn't reveal).
+         */value: String?, 
+        /**
+         * Shown masked and read behind the identity check, like a password.
+         */hidden: Bool) {
+        self.name = name
+        self.value = value
+        self.hidden = hidden
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CustomFieldRecord: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCustomFieldRecord: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CustomFieldRecord {
+        return
+            try CustomFieldRecord(
+                name: FfiConverterString.read(from: &buf), 
+                value: FfiConverterOptionString.read(from: &buf), 
+                hidden: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CustomFieldRecord, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.value, into: &buf)
+        FfiConverterBool.write(value.hidden, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCustomFieldRecord_lift(_ buf: RustBuffer) throws -> CustomFieldRecord {
+    return try FfiConverterTypeCustomFieldRecord.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCustomFieldRecord_lower(_ value: CustomFieldRecord) -> RustBuffer {
+    return FfiConverterTypeCustomFieldRecord.lower(value)
+}
+
+
 public struct DoctorGroup: Equatable, Hashable {
     public var id: String
     /**
@@ -8723,13 +8798,23 @@ public struct SecretDetail: Equatable, Hashable {
     public var summary: SecretSummary
     public var notes: String?
     public var fields: [FieldInfo]
+    /**
+     * Its custom fields, in order (keylo_core::custom_fields). A hidden one comes without its value:
+     * read it with [`Vault::field_value`] (its name as the field id), like a password.
+     */
+    public var customFields: [CustomFieldRecord]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(summary: SecretSummary, notes: String?, fields: [FieldInfo]) {
+    public init(summary: SecretSummary, notes: String?, fields: [FieldInfo], 
+        /**
+         * Its custom fields, in order (keylo_core::custom_fields). A hidden one comes without its value:
+         * read it with [`Vault::field_value`] (its name as the field id), like a password.
+         */customFields: [CustomFieldRecord]) {
         self.summary = summary
         self.notes = notes
         self.fields = fields
+        self.customFields = customFields
     }
 
     
@@ -8750,7 +8835,8 @@ public struct FfiConverterTypeSecretDetail: FfiConverterRustBuffer {
             try SecretDetail(
                 summary: FfiConverterTypeSecretSummary.read(from: &buf), 
                 notes: FfiConverterOptionString.read(from: &buf), 
-                fields: FfiConverterSequenceTypeFieldInfo.read(from: &buf)
+                fields: FfiConverterSequenceTypeFieldInfo.read(from: &buf), 
+                customFields: FfiConverterSequenceTypeCustomFieldRecord.read(from: &buf)
         )
     }
 
@@ -8758,6 +8844,7 @@ public struct FfiConverterTypeSecretDetail: FfiConverterRustBuffer {
         FfiConverterTypeSecretSummary.write(value.summary, into: &buf)
         FfiConverterOptionString.write(value.notes, into: &buf)
         FfiConverterSequenceTypeFieldInfo.write(value.fields, into: &buf)
+        FfiConverterSequenceTypeCustomFieldRecord.write(value.customFields, into: &buf)
     }
 }
 
@@ -8795,6 +8882,11 @@ public struct SecretInput: Equatable, Hashable {
      */
     public var fields: [String: String]
     public var notes: String?
+    /**
+     * Its custom fields, in order: None keeps the stored ones (or none, for a new secret), Some
+     * replaces them (an empty list clears them). Only a secret with a type can have them.
+     */
+    public var customFields: [CustomFieldRecord]?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -8807,12 +8899,17 @@ public struct SecretInput: Equatable, Hashable {
          */typeId: String?, 
         /**
          * Field values by id. When editing, a field left out keeps its value and an empty one clears it.
-         */fields: [String: String], notes: String?) {
+         */fields: [String: String], notes: String?, 
+        /**
+         * Its custom fields, in order: None keeps the stored ones (or none, for a new secret), Some
+         * replaces them (an empty list clears them). Only a secret with a type can have them.
+         */customFields: [CustomFieldRecord]? = nil) {
         self.name = name
         self.folder = folder
         self.typeId = typeId
         self.fields = fields
         self.notes = notes
+        self.customFields = customFields
     }
 
     
@@ -8835,7 +8932,8 @@ public struct FfiConverterTypeSecretInput: FfiConverterRustBuffer {
                 folder: FfiConverterOptionString.read(from: &buf), 
                 typeId: FfiConverterOptionString.read(from: &buf), 
                 fields: FfiConverterDictionaryStringString.read(from: &buf), 
-                notes: FfiConverterOptionString.read(from: &buf)
+                notes: FfiConverterOptionString.read(from: &buf), 
+                customFields: FfiConverterOptionSequenceTypeCustomFieldRecord.read(from: &buf)
         )
     }
 
@@ -8845,6 +8943,7 @@ public struct FfiConverterTypeSecretInput: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.typeId, into: &buf)
         FfiConverterDictionaryStringString.write(value.fields, into: &buf)
         FfiConverterOptionString.write(value.notes, into: &buf)
+        FfiConverterOptionSequenceTypeCustomFieldRecord.write(value.customFields, into: &buf)
     }
 }
 
@@ -11192,6 +11291,30 @@ fileprivate struct FfiConverterOptionTypeVaultProblem: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionSequenceTypeCustomFieldRecord: FfiConverterRustBuffer {
+    typealias SwiftType = [CustomFieldRecord]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceTypeCustomFieldRecord.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceTypeCustomFieldRecord.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
     typealias SwiftType = [String]
 
@@ -11509,6 +11632,31 @@ fileprivate struct FfiConverterSequenceTypeConflictCopy: FfiConverterRustBuffer 
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeConflictCopy.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeCustomFieldRecord: FfiConverterRustBuffer {
+    typealias SwiftType = [CustomFieldRecord]
+
+    public static func write(_ value: [CustomFieldRecord], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeCustomFieldRecord.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [CustomFieldRecord] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [CustomFieldRecord]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeCustomFieldRecord.read(from: &buf))
         }
         return seq
     }

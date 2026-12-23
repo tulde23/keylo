@@ -733,7 +733,10 @@ impl Context {
                 None => fail!("'{}' is binary and can't be an environment variable. Use --file VAR={} to deliver it to the command as a file instead.", info.name, info.name),
             };
         };
-        let chosen = pick_field(&t, &info.name, field.as_deref())?;
+        if let Some(custom) = custom_field(&t, &secret.value, field.as_deref()) {
+            return Ok(custom);
+        }
+        let chosen = pick_field(&t, &info.name, field.as_deref(), &secret.value)?;
         let mut fields = types::read_fields(&t, info, &secret.value, true);
         match chosen.and_then(|f| fields.remove(&f.id)) {
             Some(v) => Ok(Zeroizing::new(v)),
@@ -807,7 +810,11 @@ fn get_many(c: &mut Context, args: &Args) -> CliResult<i32> {
                     Zeroizing::new(text)
                 }
                 Some(t) => {
-                    let chosen = pick_field(&t, g, field.as_deref())?;
+                    if let Some(custom) = custom_field(&t, &secret.value, field.as_deref()) {
+                        out.insert(g.clone(), serde_json::Value::String(custom.to_string()));
+                        continue;
+                    }
+                    let chosen = pick_field(&t, g, field.as_deref(), &secret.value)?;
                     let mut fields = types::read_fields(&t, info, &secret.value, true);
                     let Some(v) = chosen.and_then(|f| fields.remove(&f.id)) else {
                         fail!("'{g}' has no {}.", chosen.map(|f| f.label.as_str()).unwrap_or("value"))
@@ -828,17 +835,26 @@ fn get_many(c: &mut Context, args: &Args) -> CliResult<i32> {
     Ok(0)
 }
 
+/// `field` as one of the secret's custom fields (keylo_core::custom_fields), when it isn't one of
+/// its type's own: type fields come first.
+fn custom_field(t: &SecretTypeDefinition, value: &[u8], field: Option<&str>) -> Option<Zeroizing<String>> {
+    let f = field.filter(|f| *f != "value" && t.field(f).is_none())?;
+    keylo_core::custom_fields::find(value, f).map(|c| Zeroizing::new(c.value.clone()))
+}
+
 fn pick_field<'a>(
     t: &'a SecretTypeDefinition,
     name: &str,
     field: Option<&str>,
+    value: &[u8],
 ) -> CliResult<Option<&'a types::FieldDefinition>> {
     match field {
         None | Some("value") => Ok(t.primary()),
         Some(f) => match t.field(f) {
             Some(d) => Ok(Some(d)),
             None => {
-                let ids: Vec<&str> = t.fields.iter().map(|f| f.id.as_str()).collect();
+                let mut ids: Vec<String> = t.fields.iter().map(|f| f.id.clone()).collect();
+                ids.extend(keylo_core::custom_fields::read(value).iter().map(|c| c.name.clone()));
                 fail!("{} '{name}' has no field '{f}'. Fields: {}.", t.name, ids.join(", "))
             }
         },
@@ -1184,7 +1200,20 @@ fn get(c: &mut Context, args: &Args) -> CliResult<i32> {
         return Ok(0);
     };
 
-    let chosen = pick_field(&t, &name, field.as_deref())?;
+    if let Some(value) = custom_field(&t, &secret.value, field.as_deref()) {
+        let label = field.clone().unwrap_or_default();
+        if let Some(path) = out_file {
+            std::fs::write(&path, value.as_bytes())?;
+            terminal::info(&format!("Wrote {label} to {}", absolute(&path)));
+            return Ok(0);
+        }
+        if clip {
+            return copy_with_timeout(c, &value, &label);
+        }
+        terminal::write_raw(value.as_bytes())?;
+        return Ok(0);
+    }
+    let chosen = pick_field(&t, &name, field.as_deref(), &secret.value)?;
     let mut fields = types::read_fields(&t, &info, &secret.value, true);
     let Some((label, value)) = chosen.and_then(|f| fields.remove(&f.id).map(|v| (f.label.clone(), Zeroizing::new(v)))) else {
         fail!("'{name}' has no {}.", chosen.map(|f| f.label.as_str()).unwrap_or("value"))
@@ -3978,4 +4007,23 @@ fn clip_clear(args: &Args) -> CliResult<i32> {
     std::thread::sleep(std::time::Duration::from_secs(seconds));
     platform::current().clipboard().clear_if_unchanged(token);
     Ok(0)
+}
+
+#[cfg(test)]
+mod custom_field_tests {
+    use super::*;
+
+    #[test]
+    fn a_field_name_reaches_a_custom_field_after_the_types_own() {
+        let t = types::built_in().into_iter().find(|t| t.id == "login").unwrap();
+        let value = keylo_core::custom_fields::set(
+            br#"{"password":"sample-pw"}"#,
+            &[keylo_core::custom_fields::CustomField::new("Member number", "sample-1", false)],
+        )
+        .unwrap();
+        assert_eq!(custom_field(&t, &value, Some("member number")).as_deref().map(String::as_str), Some("sample-1"));
+        assert!(custom_field(&t, &value, Some("password")).is_none(), "the type's own field wins");
+        assert!(custom_field(&t, &value, None).is_none() && custom_field(&t, &value, Some("value")).is_none());
+        assert!(pick_field(&t, "x", Some("nope"), &value).is_err());
+    }
 }
