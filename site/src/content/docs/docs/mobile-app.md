@@ -115,6 +115,11 @@ to return to the one before. **Finish later** leaves setup: everything is in **S
   here as usual. See [App only](/docs/app-only/).
 - **Edit** or **Delete** a secret. When you edit, a saved password stays as it is unless you type a
   new one. Tap **Show current** to see it.
+- **Custom fields**: when you edit a secret with a type, tap **Add field** to add a
+  [custom field](/docs/concepts/#custom-fields), like a member number. Give it a name and a value,
+  and turn on **Hidden** if it's secret. You can rename, reorder or remove them there too. They show
+  on the secret's **Details** tab after its other fields, a hidden one kept hidden until you tap
+  **Show**.
 - **Lock** Keylo at any time with the lock at the top of your list, or **Lock now** at the top of
   **Settings**. Keylo then waits for you to tap **Unlock**.
 

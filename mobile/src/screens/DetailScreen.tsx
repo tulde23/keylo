@@ -292,6 +292,39 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
   const s = detail.summary;
   const shown = detail.fields.filter((f) => f.isSet && f.def.kind !== FieldKind.Image);
   const photos = photoRows(detail.fields.filter((f) => f.isSet && f.def.kind === FieldKind.Image));
+  // Its custom fields, shown and copied like its type's fields: a hidden one like a password (its
+  // value read by name only when revealed or copied), a plain one as text. Their names never clash
+  // with the type's field ids, so they share the revealed values.
+  const custom: FieldInfo[] = (detail.customFields ?? []).map((c) => ({
+    def: { id: c.name, label: c.name, kind: c.hidden ? FieldKind.Password : FieldKind.Text, secret: c.hidden, options: [] },
+    value: c.value,
+    isSet: true,
+  }));
+
+  const fieldRow = (f: FieldInfo, i: number) => (
+            <View key={f.def.id} style={[styles.field, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }]}>
+              {f.def.kind === FieldKind.Totp ? (
+                <TotpField name={name} field={f} onCopy={(code) => copy(f, code)} onError={fail} words={!!pane} />
+              ) : (
+                <>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.label, { color: t.muted }]}>{f.def.label}</Text>
+                    <Text
+                      selectable={!f.def.secret}
+                      accessibilityLabel={f.def.secret && revealed[f.def.id] === undefined ? `${f.def.label}, hidden` : undefined}
+                      style={[styles.value, { color: t.text }, f.def.secret && revealed[f.def.id] === undefined && styles.masked, f.def.kind === FieldKind.SecretText && styles.mono]}
+                    >
+                      {f.def.secret ? (revealed[f.def.id] ?? MASK) : f.value}
+                    </Text>
+                  </View>
+                  {f.def.secret && act(revealed[f.def.id] !== undefined ? 'eyeOff' : 'eye', revealed[f.def.id] !== undefined ? 'Hide' : 'Show', revealed[f.def.id] !== undefined ? `Hide ${f.def.label}` : `Reveal ${f.def.label}`, () => toggle(f), t.muted)}
+                  {f.def.kind === FieldKind.Url && !f.def.secret && !!webAddress(f.value) &&
+                    act('external', 'Open', `Open ${webAddress(f.value)}`, () => void Linking.openURL(webAddress(f.value)!).catch(() => showAlert("Couldn't open it", 'No app on this device opens that address.')), t.accent)}
+                  {act('copy', 'Copy', `Copy ${f.def.label}`, () => copy(f), t.accent)}
+                </>
+              )}
+            </View>
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: 'transparent' }}>
@@ -331,32 +364,18 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
 
         {tab === 'details' && (<>
         <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
-          {shown.length === 0 && <Text style={{ color: t.muted, padding: 16 }}>No fields are filled in.</Text>}
-          {shown.map((f, i) => (
-            <View key={f.def.id} style={[styles.field, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }]}>
-              {f.def.kind === FieldKind.Totp ? (
-                <TotpField name={name} field={f} onCopy={(code) => copy(f, code)} onError={fail} words={!!pane} />
-              ) : (
-                <>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.label, { color: t.muted }]}>{f.def.label}</Text>
-                    <Text
-                      selectable={!f.def.secret}
-                      accessibilityLabel={f.def.secret && revealed[f.def.id] === undefined ? `${f.def.label}, hidden` : undefined}
-                      style={[styles.value, { color: t.text }, f.def.secret && revealed[f.def.id] === undefined && styles.masked, f.def.kind === FieldKind.SecretText && styles.mono]}
-                    >
-                      {f.def.secret ? (revealed[f.def.id] ?? MASK) : f.value}
-                    </Text>
-                  </View>
-                  {f.def.secret && act(revealed[f.def.id] !== undefined ? 'eyeOff' : 'eye', revealed[f.def.id] !== undefined ? 'Hide' : 'Show', revealed[f.def.id] !== undefined ? `Hide ${f.def.label}` : `Reveal ${f.def.label}`, () => toggle(f), t.muted)}
-                  {f.def.kind === FieldKind.Url && !f.def.secret && !!webAddress(f.value) &&
-                    act('external', 'Open', `Open ${webAddress(f.value)}`, () => void Linking.openURL(webAddress(f.value)!).catch(() => showAlert("Couldn't open it", 'No app on this device opens that address.')), t.accent)}
-                  {act('copy', 'Copy', `Copy ${f.def.label}`, () => copy(f), t.accent)}
-                </>
-              )}
-            </View>
-          ))}
+          {shown.length === 0 && custom.length === 0 && <Text style={{ color: t.muted, padding: 16 }}>No fields are filled in.</Text>}
+          {shown.map(fieldRow)}
         </View>
+
+        {custom.length > 0 && (
+          <View style={{ gap: 6 }}>
+            <Text style={[styles.label, { color: t.text, fontWeight: '600' }]} accessibilityRole="header">Custom fields</Text>
+            <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]} testID="detail-custom-fields">
+              {custom.map(fieldRow)}
+            </View>
+          </View>
+        )}
 
         {photos.map((row) => (
           <View key={row.title} style={{ gap: 6 }}>

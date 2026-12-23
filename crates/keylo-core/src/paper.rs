@@ -195,6 +195,12 @@ fn entry_for(info: &SecretInfo, t: Option<&SecretTypeDefinition>, value: &[u8]) 
             for v in values.values_mut() {
                 v.zeroize();
             }
+            // Its custom fields, after its type's: a hidden one marked secret, like a password.
+            for c in crate::custom_fields::read(value) {
+                if !c.value.trim().is_empty() {
+                    fields.push(field(&c.name, &c.value, c.hidden));
+                }
+            }
         }
     }
     if let Some(notes) = info.notes.as_deref().filter(|n| !n.trim().is_empty()) {
@@ -227,7 +233,11 @@ mod tests {
             username: Some("alex@example.com".into()),
             notes: Some("Recovery codes: 1111 2222".into()),
             fields: [("url".to_string(), "https://mail.example.com".to_string())].into_iter().collect(),
-            value: json(serde_json::json!({"password": "Sample-Pass-1", "totp": "JBSWY3DPEHPK3PXP"})),
+            value: crate::custom_fields::set(
+                &json(serde_json::json!({"password": "Sample-Pass-1", "totp": "JBSWY3DPEHPK3PXP"})),
+                &[crate::custom_fields::CustomField::new("Member id", "sample-1", false), crate::custom_fields::CustomField::new("PIN", "sample-2", true)],
+            )
+            .unwrap(),
             ..Default::default()
         };
         store.save(&draft, None).unwrap();
@@ -239,6 +249,8 @@ mod tests {
         assert_eq!(get("Username"), Some(("alex@example.com", false)));
         assert_eq!(get("Password"), Some(("Sample-Pass-1", true)));
         assert_eq!(get("One-time code setup key"), Some(("JBSWY3DPEHPK3PXP", true)));
+        assert_eq!(get("Member id"), Some(("sample-1", false)));
+        assert_eq!(get("PIN"), Some(("sample-2", true)));
         assert_eq!(e.fields.last().map(|f| f.label.as_str()), Some("Notes"));
         assert!(e.fields.iter().any(|f| f.value == "https://mail.example.com"));
     }

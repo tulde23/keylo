@@ -13,6 +13,10 @@
 //! Everything imported is tagged with where it came from ("1password", "bitwarden"…), and keeps the
 //! export's own tags.
 //!
+//! Fields Keylo has no place for (Bitwarden's custom fields, KeePass's extra strings, 1Password's
+//! leftovers, CXF's custom fields) come in as the secret's own custom fields, hidden ones staying
+//! hidden: see [`push_with_custom_fields`] and [`crate::custom_fields`].
+//!
 //! Exports are plain text with every password in it: the preview never returns passwords, and
 //! the CLI and app offer to delete the file afterwards.
 
@@ -53,6 +57,8 @@ pub(crate) struct Entry {
     pub(crate) typed: Option<(String, TypedFields)>,
     /// What the reader couldn't bring along (fields Keylo has no place for).
     pub(crate) warnings: Vec<String>,
+    /// Its fields beyond the ones Keylo maps: they become its custom fields.
+    pub(crate) custom: Vec<CustomField>,
 }
 
 /// A typed item's fields, by field id. Values are wiped when dropped.
@@ -66,6 +72,65 @@ impl Drop for TypedFields {
             v.zeroize();
         }
     }
+}
+
+pub(crate) use crate::custom_fields::CustomField;
+
+/// Pushes `e` with `fields`, the fields it has beyond the ones Keylo maps (Bitwarden's custom
+/// fields, KeePass's extra strings, 1Password's leftovers, a CXF export's custom fields): they come
+/// in as its custom fields ([`crate::custom_fields`]), hidden ones staying hidden. One with nothing
+/// to sign in with, only custom fields (and maybe notes), comes in as a secure note.
+pub(crate) fn push_with_custom_fields(out: &mut Vec<Entry>, mut e: Entry, fields: Vec<CustomField>) {
+    let fields: Vec<CustomField> = fields.into_iter().filter(|f| !f.value.trim().is_empty()).collect();
+    if !fields.is_empty()
+        && !e.note_only
+        && e.typed.is_none()
+        && e.password.is_empty()
+        && e.totp.trim().is_empty()
+        && e.username.is_empty()
+        && e.url.trim().is_empty()
+        && e.passkeys.is_empty()
+    {
+        e.note_only = true;
+    }
+    e.custom.extend(fields);
+    out.push(e);
+}
+
+/// Its custom fields, named as Keylo allows on type `t` ([`crate::custom_fields::tidy`]), and the
+/// line the review shows ("2 custom fields kept, 1 of them hidden.").
+fn custom_for(t: &crate::types::SecretTypeDefinition, e: &Entry) -> (Vec<CustomField>, Option<String>) {
+    let kept = crate::custom_fields::tidy(Some(t), e.custom.clone());
+    let n = kept.len();
+    let hidden = kept.iter().filter(|f| f.hidden).count();
+    let line = match (n, hidden) {
+        (0, _) => None,
+        (1, 1) => Some("1 custom field kept (hidden).".to_string()),
+        (1, _) => Some("1 custom field kept.".to_string()),
+        (n, 0) => Some(format!("{n} custom fields kept.")),
+        (n, h) if h == n => Some(format!("{n} custom fields kept (all hidden).")),
+        (n, h) => Some(format!("{n} custom fields kept ({h} hidden).")),
+    };
+    (kept, line)
+}
+
+/// The secret you have at `base` in `category`, when it holds exactly these custom fields (how an
+/// item with nothing else to compare, a note of custom fields, is matched on a second import).
+fn same_custom(store: &SecretStore, category: Option<&str>, base: &str, custom: &[CustomField]) -> Option<String> {
+    if custom.is_empty() {
+        return None;
+    }
+    let path = compose_path(category, base).ok()?;
+    let mine = store.get(&path).ok()?;
+    (crate::custom_fields::read(&mine.value) == custom).then_some(mine.info.name.clone())
+}
+
+/// A draft with its custom fields set (none: left as it is).
+fn with_custom(mut draft: crate::secrets::SecretDraft, custom: &[CustomField]) -> Result<crate::secrets::SecretDraft> {
+    if !custom.is_empty() {
+        draft.value = crate::custom_fields::set(&draft.value, custom)?;
+    }
+    Ok(draft)
 }
 
 /// The tag for what an import came from: "1password", "bitwarden", "apple-passwords"… (an app's
@@ -609,10 +674,12 @@ pub(crate) fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category:
                     warnings.push(crate::two_factor::IMPORT_NOTE.into());
                 }
             }
-            if fields.is_empty() && e.notes.trim().is_empty() {
+            if fields.is_empty() && e.notes.trim().is_empty() && e.custom.is_empty() {
                 skipped.push(SkippedRow { row: e.row, title: base.clone(), reason: "Nothing in it".into() });
                 continue;
             }
+            let (custom, kept) = custom_for(&t, &e);
+            warnings.extend(kept);
             let field_of = |kind: crate::types::FieldKind| t.fields.iter().find(|f| f.kind == kind && fields.contains_key(&f.id)).and_then(|f| fields.get(&f.id));
             let username = field_of(crate::types::FieldKind::Username).cloned().unwrap_or_default();
             // Compared the way Doctor does: its password, else its main secret.
@@ -626,6 +693,7 @@ pub(crate) fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category:
                 let by_site = site.as_deref().map(|u| vault.login(u, &username)).unwrap_or(&[]);
                 by_site.iter().find(|k| k.hash == Some(digest)).map(|k| k.name.clone()).or_else(|| vault.value(v.as_bytes(), &username).first().cloned())
             });
+            let same = same.or_else(|| main.is_none().then(|| same_custom(store, category.as_deref(), &base, &custom)).flatten());
             let (status, matches, note_text) = match same {
                 Some(m) => (Status::Same, Some(m.clone()), format!("Same as your \u{201c}{m}\u{201d}. Nothing new to add.")),
                 None if name_was_taken => (Status::Other, None, format!("You have another secret with this name: imports as \u{201c}{name}\u{201d}.")),
@@ -650,7 +718,7 @@ pub(crate) fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category:
                 tags: tags.clone(),
             };
             if write && matches!(choice, Choice::Add | Choice::Both) {
-                let saved = typed_draft(&t, &name, &fields, category.clone(), notes, None, None).and_then(|mut d| {
+                let saved = typed_draft(&t, &name, &fields, category.clone(), notes, None, None).and_then(|d| with_custom(d, &custom)).and_then(|mut d| {
                     d.tags = Some(tags.clone());
                     store.save(&d, None).map(|_| vault.reserve(&name))
                 });
@@ -667,11 +735,11 @@ pub(crate) fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category:
         }
 
         let (type_def, fields) = if e.note_only {
-            if e.notes.trim().is_empty() {
+            if e.notes.trim().is_empty() && e.custom.is_empty() {
                 skipped.push(SkippedRow { row: e.row, title: e.title.clone(), reason: "An empty note".into() });
                 continue;
             }
-            (&note, HashMap::from([("note".to_string(), e.notes.to_string())]))
+            (&note, if e.notes.trim().is_empty() { HashMap::new() } else { HashMap::from([("note".to_string(), e.notes.to_string())]) })
         } else {
             if e.password.is_empty() && e.totp.trim().is_empty() {
                 // A username or address with no password: still a login, missing only its password.
@@ -708,13 +776,17 @@ pub(crate) fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category:
         };
 
         let notes = if e.note_only { None } else { short_notes(&mut warnings) };
+        let (custom, kept) = custom_for(type_def, &e);
+        warnings.extend(kept);
 
         // How it compares with the vault.
         let (name, name_was_taken) = unique(&base, &e.username, category.as_deref(), &mut used, &vault);
         first_names.insert(i, name.clone());
         let has_codes = fields.contains_key("totp");
         let (status, matches, note_text) = if e.note_only {
-            match vault.value(e.notes.as_bytes(), "").first() {
+            let same = vault.value(e.notes.as_bytes(), "").first().filter(|_| !e.notes.trim().is_empty()).cloned();
+            let same = same.or_else(|| e.notes.trim().is_empty().then(|| same_custom(store, category.as_deref(), &base, &custom)).flatten());
+            match same {
                 Some(m) => (Status::Same, Some(m.clone()), format!("Same as your \u{201c}{m}\u{201d}. Nothing new to add.")),
                 None if name_was_taken => (Status::Other, None, format!("You have another note with this name: imports as \u{201c}{name}\u{201d}.")),
                 None => (Status::New, None, String::new()),
@@ -780,7 +852,7 @@ pub(crate) fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category:
             let result = match choice {
                 Choice::Add | Choice::Both => {
                     let ordered: std::collections::BTreeMap<String, String> = fields.into_iter().collect();
-                    typed_draft(type_def, &name, &ordered, category, notes, None, None).and_then(|mut draft| {
+                    typed_draft(type_def, &name, &ordered, category, notes, None, None).and_then(|d| with_custom(d, &custom)).and_then(|mut draft| {
                         draft.tags = Some(tags.clone());
                         let older = earlier("import");
                         if !older.is_empty() {
@@ -889,6 +961,8 @@ struct Columns {
     notes: Option<usize>,
     folder: Option<usize>,
     kind: Option<usize>,
+    /// Bitwarden's custom fields ("Name: value" lines).
+    custom: Option<usize>,
 }
 
 impl Columns {
@@ -923,6 +997,7 @@ impl Columns {
             notes: find(&["notes", "note", "extra", "comments", "comment"]),
             folder: find(&["folder", "grouping", "group", "tags"]),
             kind: (format == "Bitwarden").then(|| find(&["type"])).flatten(),
+            custom: (format == "Bitwarden").then(|| find(&["fields"])).flatten(),
         }
     }
 }
@@ -1008,9 +1083,29 @@ pub(crate) fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)>
             e.folder = e.folder.split(',').next().unwrap_or("").to_string();
             e.folder_is_path = true;
         }
-        entries.push(e);
+        let custom = bitwarden_csv_fields(&get(c.custom));
+        push_with_custom_fields(&mut entries, e, custom);
     }
     Ok((c.format, entries, skipped))
+}
+
+/// Bitwarden's CSV "fields" cell: one "Name: value" line per custom field (a line without ": "
+/// continues the value before it). The CSV doesn't say which were hidden, so each comes in hidden,
+/// the safe choice.
+fn bitwarden_csv_fields(cell: &str) -> Vec<CustomField> {
+    let mut out: Vec<CustomField> = Vec::new();
+    for line in cell.lines() {
+        match (line.split_once(": "), out.last_mut()) {
+            (Some((name, value)), _) => out.push(CustomField::new(name, value, true)),
+            (None, Some(last)) => {
+                last.value.push('\n');
+                last.value.push_str(line);
+            }
+            (None, None) if !line.trim().is_empty() => out.push(CustomField::new("", line, true)),
+            (None, None) => {}
+        }
+    }
+    out
 }
 
 /// A JSON file (its first character is "{"), rather than a CSV.
@@ -1021,7 +1116,8 @@ fn is_json(path: &Path) -> bool {
     String::from_utf8_lossy(&start[..n]).trim_start_matches('\u{feff}').trim_start().starts_with('{')
 }
 
-/// Bitwarden's JSON export: logins (with their passkeys) and secure notes, in their folders.
+/// Bitwarden's JSON export: logins (with their passkeys), secure notes, cards, identities and SSH
+/// keys, in their folders, with their custom fields ([`push_with_custom_fields`]).
 fn read_bitwarden_json(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> {
     use serde_json::Value;
     let text = zeroize::Zeroizing::new(std::fs::read_to_string(path).map_err(|e| Error::msg(format!("Couldn't open {}: {e}", path.display())))?);
@@ -1087,6 +1183,39 @@ fn read_bitwarden_json(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRo
                 }
                 e.typed = Some(("credit_card".into(), f));
             }
+            Some(4) => {
+                // An identity: Keylo's Identity type (names and address), the rest as custom fields
+                // (its ID numbers hidden).
+                let id = &item["identity"];
+                let get = |k: &str| text_of(&id[k]).trim().to_string();
+                let mut f = TypedFields::default();
+                for (keylo, from) in [("first_name", "firstName"), ("middle_name", "middleName"), ("last_name", "lastName")] {
+                    let v = get(from);
+                    if !v.is_empty() {
+                        f.0.insert(keylo.into(), v);
+                    }
+                }
+                let address = ["address1", "address2", "address3", "city", "state", "postalCode", "country"].iter().map(|k| get(k)).filter(|v| !v.is_empty()).collect::<Vec<_>>().join(", ");
+                if !address.is_empty() {
+                    f.0.insert("address".into(), address);
+                }
+                e.typed = Some(("identity".into(), f));
+                for (label, from, hidden) in [
+                    ("Title", "title", false),
+                    ("Company", "company", false),
+                    ("Email", "email", false),
+                    ("Phone", "phone", false),
+                    ("Username", "username", false),
+                    ("Social Security number", "ssn", true),
+                    ("Passport number", "passportNumber", true),
+                    ("License number", "licenseNumber", true),
+                ] {
+                    let v = get(from);
+                    if !v.is_empty() {
+                        e.custom.push(CustomField::new(label, &v, hidden));
+                    }
+                }
+            }
             Some(5) => {
                 let key = &item["sshKey"];
                 let mut f = TypedFields::default();
@@ -1099,15 +1228,34 @@ fn read_bitwarden_json(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRo
                 e.typed = Some(("ssh_key".into(), f));
             }
             other => {
-                let kind = match other {
-                    Some(4) => "an identity",
-                    _ => "a kind of item Keylo doesn't know",
-                };
-                skipped.push(SkippedRow { row, title, reason: format!("Not imported: it's {kind}, which Keylo doesn't import") });
+                let kind = if other.is_some() { "a kind of item Keylo doesn't know" } else { "an item with no kind" };
+                skipped.push(SkippedRow { row, title, reason: format!("Not imported: it's {kind}") });
                 continue;
             }
         }
-        entries.push(e);
+        // Its custom fields (text, hidden, yes/no). A linked one only points at its username or
+        // password, which came in already.
+        let custom: Vec<CustomField> = item["fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|f| {
+                let name = text_of(&f["name"]);
+                let value = match &f["value"] {
+                    serde_json::Value::String(v) => v.clone(),
+                    serde_json::Value::Bool(b) => b.to_string(),
+                    serde_json::Value::Number(n) => n.to_string(),
+                    _ => String::new(),
+                };
+                match f["type"].as_i64().unwrap_or(0) {
+                    0 => Some(CustomField::new(&name, &value, false)),
+                    1 => Some(CustomField::new(&name, &value, true)),
+                    2 => Some(CustomField::new(&name, if value.eq_ignore_ascii_case("true") { "Yes" } else { "No" }, false)),
+                    _ => None,
+                }
+            })
+            .collect();
+        push_with_custom_fields(&mut entries, e, custom);
     }
     Ok(("Bitwarden".into(), entries, skipped))
 }
@@ -1453,6 +1601,137 @@ mod tests {
         assert!(r.skipped.iter().any(|x| x.reason.contains("card")), "{:?}", r.skipped.iter().map(|x| &x.reason).collect::<Vec<_>>());
         let broken = r.items.iter().find(|i| i.name == "Broken code").unwrap();
         assert!(!broken.has_one_time_code && broken.warnings.iter().any(|w| w.contains("one-time code")));
+    }
+
+    /// A stored secret's fields, its value decrypted (test data only).
+    fn fields_of(s: &SecretStore, name: &str) -> std::collections::BTreeMap<String, String> {
+        let secret = s.get(name).unwrap();
+        let t = SecretTypeCatalog::in_dir(s.data_dir()).find(secret.info.type_id.as_deref()).unwrap().unwrap();
+        crate::types::read_fields(&t, &secret.info, &secret.value, false)
+    }
+
+    /// A stored secret's custom fields as (name, value, hidden) (test data only).
+    fn custom_of(s: &SecretStore, name: &str) -> Vec<(String, String, bool)> {
+        crate::custom_fields::read(&s.get(name).unwrap().value).iter().map(|f| (f.name.clone(), f.value.clone(), f.hidden)).collect()
+    }
+
+    fn cf(name: &str, value: &str, hidden: bool) -> (String, String, bool) {
+        (name.into(), value.into(), hidden)
+    }
+
+    #[test]
+    fn bitwarden_json_keeps_custom_fields() {
+        let s = store();
+        let json = serde_json::json!({
+            "encrypted": false,
+            "folders": [{ "id": "f1", "name": "Work" }],
+            "items": [
+                { "type": 1, "name": "Forum", "folderId": "f1", "notes": "my notes",
+                  "login": { "username": "pat", "password": "sample-pw-1", "uris": [{ "uri": "https://forum.example" }] },
+                  "fields": [
+                    { "name": "Member id", "value": "sample-123", "type": 0 },
+                    { "name": "Security answer", "value": "sample-hidden-1", "type": 1 },
+                    { "name": "Newsletter", "value": "true", "type": 2 },
+                    { "name": "Password", "value": "sample-other", "type": 1 },
+                    { "name": "Linked", "value": null, "type": 3, "linkedId": 100 }] },
+                { "type": 2, "name": "Locker", "notes": "Gym locker", "secureNote": { "type": 0 },
+                  "fields": [{ "name": "Combination", "value": "sample-hidden-2", "type": 1 }] },
+                { "type": 3, "name": "Visa", "card": { "cardholderName": "Pat Sample", "number": "4111111111111111", "brand": "Visa" },
+                  "fields": [{ "name": "Rewards id", "value": "sample-r1", "type": 0 }] },
+                { "type": 4, "name": "Me", "identity": { "firstName": "Pat", "lastName": "Sample", "city": "Springfield", "email": "pat@example.com", "ssn": "000-00-0000" },
+                  "fields": [{ "name": "Blood type", "value": "sample-o", "type": 0 }] },
+            ]
+        });
+        let f = csv_file(&json.to_string());
+
+        let preview = plan(&f, None, &s).unwrap();
+        assert!(preview.skipped.is_empty(), "{:?}", preview.skipped.iter().map(|x| &x.reason).collect::<Vec<_>>());
+        let names: Vec<&str> = preview.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["Forum", "Locker", "Visa", "Me"], "no extra notes");
+        // The review says how many came along.
+        assert!(item(&preview, "Forum").warnings.iter().any(|w| w == "4 custom fields kept (2 hidden)."), "{:?}", item(&preview, "Forum").warnings);
+        assert!(item(&preview, "Locker").warnings.iter().any(|w| w == "1 custom field kept (hidden)."));
+        assert_eq!(item(&preview, "Me").type_id, "identity");
+
+        let r = import(&f, None, false, &s).unwrap();
+        assert_eq!(r.imported, 4);
+        // Real custom fields, hidden ones hidden; a linked one is left out (it only points at the
+        // username or password); one named like a type field is renamed; notes stay as they were.
+        let forum = s.find("Work/Forum").unwrap().unwrap();
+        assert_eq!(forum.notes.as_deref(), Some("my notes"));
+        assert_eq!(
+            custom_of(&s, "Work/Forum"),
+            [cf("Member id", "sample-123", false), cf("Security answer", "sample-hidden-1", true), cf("Newsletter", "Yes", false), cf("Password (custom)", "sample-other", true)]
+        );
+        // Only their names are with its details (for search), never a value.
+        assert_eq!(forum.custom_fields.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["Member id", "Security answer", "Newsletter", "Password (custom)"]);
+        assert!(!forum.fields.values().chain(forum.notes.iter()).any(|v| v.contains("sample-hidden-1")));
+        assert_eq!(fields_of(&s, "Locker")["note"], "Gym locker");
+        assert_eq!(custom_of(&s, "Locker"), [cf("Combination", "sample-hidden-2", true)]);
+        assert_eq!(custom_of(&s, "Visa"), [cf("Rewards id", "sample-r1", false)]);
+        // An identity: Keylo's Identity type, the rest as custom fields (its ID numbers hidden).
+        let me = fields_of(&s, "Me");
+        assert_eq!((me["first_name"].as_str(), me["last_name"].as_str(), me["address"].as_str()), ("Pat", "Sample", "Springfield"));
+        assert_eq!(custom_of(&s, "Me"), [cf("Email", "pat@example.com", false), cf("Social Security number", "000-00-0000", true), cf("Blood type", "sample-o", false)]);
+
+        // Imported again: nothing new to add.
+        let again = plan(&f, None, &s).unwrap();
+        assert!(again.items.iter().all(|i| i.status == Status::Same), "{:?}", again.items.iter().map(|i| (&i.name, i.status)).collect::<Vec<_>>());
+        std::fs::remove_file(&f).ok();
+    }
+
+    #[test]
+    fn bitwarden_csv_custom_fields_come_in_hidden() {
+        let s = store();
+        // The CSV doesn't say which fields were hidden, so they all come in hidden.
+        let f = csv_file(concat!(
+            "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n",
+            ",,login,Shop,,\"Member id: sample-1\nSecret word: sample-2\nsecond line\",0,https://shop.example,pat,sample-pw,\n",
+            ",,login,Plain,,,0,https://plain.example,pat,sample-pw-3,\n",
+        ));
+        let r = import(&f, None, false, &s).unwrap();
+        assert_eq!(r.imported, 2);
+        assert_eq!(custom_of(&s, "Shop"), [cf("Member id", "sample-1", true), cf("Secret word", "sample-2\nsecond line", true)]);
+        assert!(item(&r, "Plain").warnings.is_empty());
+        std::fs::remove_file(&f).ok();
+    }
+
+    #[test]
+    fn an_item_with_only_custom_fields_is_a_note_holding_them() {
+        let mut out = Vec::new();
+        push_with_custom_fields(&mut out, Entry { title: "Bare".into(), ..Default::default() }, vec![CustomField::new("Code", "sample-9", true), CustomField::new("Empty", "  ", false)]);
+        assert_eq!(out.len(), 1);
+        assert!(out[0].note_only && out[0].custom.len() == 1);
+
+        let s = store();
+        let r = run_entries(("Sample".into(), out, Vec::new()), None, &Choices::default(), &s, true).unwrap();
+        assert_eq!(r.imported, 1);
+        assert_eq!(custom_of(&s, "Bare"), [cf("Code", "sample-9", true)]);
+        let out = vec![Entry { title: "Bare".into(), note_only: true, custom: vec![CustomField::new("Code", "sample-9", true)], ..Default::default() }];
+        let again = run_entries(("Sample".into(), out, Vec::new()), None, &Choices::default(), &s, false).unwrap();
+        assert_eq!(again.items[0].status, Status::Same, "the same custom fields: nothing new");
+    }
+
+    #[test]
+    fn cxf_custom_fields_are_kept() {
+        let s = store();
+        let doc = serde_json::json!({
+            "version": { "major": 1, "minor": 0 },
+            "exporterDisplayName": "Sample app",
+            "accounts": [{ "items": [
+                { "id": "a", "title": "Router", "scope": { "urls": ["https://router.example"] }, "credentials": [
+                    { "type": "basic-auth", "username": { "fieldType": "string", "value": "admin" }, "password": { "fieldType": "concealed-string", "value": "sample-pw" } },
+                    { "type": "custom-fields", "label": "Extra", "fields": [
+                        { "fieldType": "string", "label": "Model", "value": "X1" },
+                        { "fieldType": "boolean", "label": "Mesh", "value": "true" }] }] },
+                { "id": "b", "title": "Alarm", "credentials": [
+                    { "type": "custom-fields", "fields": [{ "fieldType": "concealed-string", "label": "Code", "value": "sample-4321" }] }] },
+            ] }]
+        });
+        let r = import_cxf(&doc.to_string(), None, false, &s).unwrap();
+        assert!(r.skipped.is_empty(), "{:?}", r.skipped.iter().map(|x| &x.reason).collect::<Vec<_>>());
+        assert_eq!(custom_of(&s, "Router"), [cf("Extra \u{2013} Model", "X1", false), cf("Extra \u{2013} Mesh", "Yes", false)]);
+        assert_eq!(custom_of(&s, "Alarm"), [cf("Code", "sample-4321", true)]);
     }
 
     #[test]

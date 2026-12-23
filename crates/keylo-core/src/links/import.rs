@@ -5,15 +5,16 @@
 //!
 //! An item with a password becomes a login (with its username, website, notes and one-time code key);
 //! one with a single other secret value, an API key; a secure note, a note. Anything else becomes a
-//! secure note with each field written out (a note's text is a hidden, encrypted field). A field a
-//! login or API key has no place for is named in the item's warnings, never put in plain notes.
+//! secure note with each field written out (a note's text is a hidden, encrypted field). Fields a
+//! login has no place for come in as its custom fields ([`crate::custom_fields`]), secret ones
+//! hidden.
 
 use std::collections::BTreeMap;
 
 use zeroize::Zeroizing;
 
 use super::{is_code_field, label_is_code, LinkTarget, LinkedField, LinkedItemSummary, Settings, VaultProvider};
-use crate::pm_import::{Choices, Entry, PasswordImport, SkippedRow, TypedFields};
+use crate::pm_import::{push_with_custom_fields, Choices, CustomField, Entry, PasswordImport, SkippedRow, TypedFields};
 use crate::store::SecretStore;
 use crate::Result;
 
@@ -40,7 +41,7 @@ pub fn import(
             Ok((fields, values)) => {
                 let values: BTreeMap<String, Zeroizing<String>> = values.into_iter().map(|(k, v)| (k, Zeroizing::new(v))).collect();
                 match entry(item, &fields, &values, i + 1) {
-                    Some(e) => entries.push(e),
+                    Some((e, custom)) => push_with_custom_fields(&mut entries, e, custom),
                     None => skipped.push(SkippedRow { row: i + 1, title: item.title.clone(), reason: "It has nothing to bring in.".into() }),
                 }
             }
@@ -51,8 +52,8 @@ pub fn import(
     crate::pm_import::run_entries((provider.display_name().to_string(), entries, skipped), category, &Choices::default(), store, true)
 }
 
-/// One item as an import row, or None when it has no values.
-fn entry(item: &LinkedItemSummary, fields: &[LinkedField], values: &BTreeMap<String, Zeroizing<String>>, row: usize) -> Option<Entry> {
+/// One item as an import row, with the fields it has no place for, or None when it has no values.
+fn entry(item: &LinkedItemSummary, fields: &[LinkedField], values: &BTreeMap<String, Zeroizing<String>>, row: usize) -> Option<(Entry, Vec<CustomField>)> {
     // Its fields that have a value, in the vault's order.
     let present: Vec<(&LinkedField, &str)> = fields
         .iter()
@@ -110,7 +111,7 @@ fn entry(item: &LinkedItemSummary, fields: &[LinkedField], values: &BTreeMap<Str
             typed.0.insert("endpoint".into(), e.url.clone());
         }
         e.typed = Some(("api_key".into(), typed));
-        return Some(e);
+        return Some((e, Vec::new()));
     } else {
         // A note, or a kind Keylo has no type for: a secure note with each field written out.
         e.note_only = true;
@@ -128,13 +129,10 @@ fn entry(item: &LinkedItemSummary, fields: &[LinkedField], values: &BTreeMap<Str
             lines.push(e.notes.trim().to_string());
         }
         e.notes = Zeroizing::new(lines.join("\n"));
-        return Some(e);
+        return Some((e, Vec::new()));
     }
-    if !rest.is_empty() {
-        let names: Vec<&str> = rest.iter().map(|(f, _)| if f.label.is_empty() { "a field" } else { f.label.as_str() }).collect();
-        e.warnings.push(format!("Left out (Keylo has no place for it): {}.", names.join(", ")));
-    }
-    Some(e)
+    let custom = rest.iter().map(|(f, v)| CustomField::new(if f.label.is_empty() { &f.id } else { &f.label }, v, f.secret)).collect();
+    Some((e, custom))
 }
 
 #[cfg(test)]
@@ -149,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn a_login_keeps_its_parts_and_names_what_it_leaves_out() {
+    fn a_login_keeps_its_parts_and_its_other_fields() {
         let fields = [
             LinkedField::new("username", "Username", false),
             LinkedField::new("password", "Password", true),
@@ -158,24 +156,30 @@ mod tests {
             LinkedField::new("pin", "PIN", true),
         ];
         let v = values(&[("username", "ana"), ("password", "pw-1"), ("website", "https://x.example"), ("one_time_password", "123456"), ("pin", "0000")]);
-        let e = entry(&item("X"), &fields, &v, 1).unwrap();
+        let (e, custom) = entry(&item("X"), &fields, &v, 1).unwrap();
         assert_eq!((e.username.as_str(), e.password.as_str(), e.url.as_str(), e.folder.as_str()), ("ana", "pw-1", "https://x.example", "Engineering"));
         assert!(e.totp.is_empty(), "a current code isn't a key");
         assert!(e.warnings.iter().any(|w| w.contains("one-time code")));
-        assert!(e.warnings.iter().any(|w| w.contains("PIN")));
         assert!(!e.notes.contains("0000"), "a hidden value never goes in the notes");
+        // The PIN comes in as a hidden custom field of the login.
+        assert_eq!(custom.len(), 1);
+        assert!(custom[0].name == "PIN" && custom[0].hidden);
+        let mut out = Vec::new();
+        push_with_custom_fields(&mut out, e, custom);
+        assert_eq!(out.len(), 1);
+        assert!(!out[0].note_only && out[0].custom.len() == 1);
     }
 
     #[test]
     fn a_totp_key_comes_along() {
         let fields = [LinkedField::new("password", "Password", true), LinkedField::new("totp", "One-time code", true)];
-        let e = entry(&item("X"), &fields, &values(&[("password", "p"), ("totp", "JBSWY3DPEHPK3PXP")]), 1).unwrap();
+        let (e, _) = entry(&item("X"), &fields, &values(&[("password", "p"), ("totp", "JBSWY3DPEHPK3PXP")]), 1).unwrap();
         assert_eq!(e.totp.as_str(), "JBSWY3DPEHPK3PXP");
     }
 
     #[test]
     fn one_secret_value_is_an_api_key() {
-        let e = entry(&item("stripe"), &[LinkedField::new("value", "Value", true)], &values(&[("value", "sk_test_1")]), 1).unwrap();
+        let (e, _) = entry(&item("stripe"), &[LinkedField::new("value", "Value", true)], &values(&[("value", "sk_test_1")]), 1).unwrap();
         let (type_id, typed) = e.typed.as_ref().unwrap();
         assert_eq!((type_id.as_str(), typed.0.get("secret").map(String::as_str)), ("api_key", Some("sk_test_1")));
     }
@@ -183,7 +187,7 @@ mod tests {
     #[test]
     fn anything_else_is_a_note_with_its_fields_written_out() {
         let fields = [LinkedField::new("host", "host", true), LinkedField::new("token", "token", true), LinkedField::new("notes", "Notes", true)];
-        let e = entry(&item("db"), &fields, &values(&[("host", "db.local"), ("token", "t-1"), ("notes", "rotate monthly")]), 1).unwrap();
+        let (e, _) = entry(&item("db"), &fields, &values(&[("host", "db.local"), ("token", "t-1"), ("notes", "rotate monthly")]), 1).unwrap();
         assert!(e.note_only);
         assert_eq!(e.notes.as_str(), "host: db.local\ntoken: t-1\n\nrotate monthly");
     }

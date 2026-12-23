@@ -3357,6 +3357,16 @@ button.tag-chip-label:hover { text-decoration: underline; }
 .ed-hero-type { align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
   color: var(--accent); background: var(--accent-soft); }
 .ed-section { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+/* Custom fields: name, value, then Hidden / move / remove, one row each. */
+.ed-custom { gap: 10px; }
+.ed-custom-head { display: flex; flex-direction: column; gap: 2px; }
+.ed-custom-title { font-weight: 600; font-size: 13px; }
+.ed-custom-row { display: grid; grid-template-columns: minmax(110px, 0.8fr) minmax(0, 1.4fr) auto; gap: 8px; align-items: start; }
+.ed-custom-row .ed-custom-value { min-width: 0; }
+.ed-custom-actions { display: flex; align-items: center; gap: 4px; }
+.ed-custom-hidden { display: flex; align-items: center; gap: 6px; margin-right: 4px; cursor: pointer; }
+.ed-custom .add-row { align-self: flex-start; }
+@media (max-width: 720px) { .ed-custom-row { grid-template-columns: 1fr; } }
 .ed-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 8px; }
 .ed-type { display: flex; align-items: center; gap: 8px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px;
   background: var(--bg); color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: border-color 0.12s, background 0.12s; }

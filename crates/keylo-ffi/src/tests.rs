@@ -37,6 +37,7 @@ impl PlatformKeys for FakeKeys {
 
 fn input(name: &str, folder: Option<&str>, type_id: Option<&str>, fields: &[(&str, &str)]) -> SecretInput {
     SecretInput {
+        custom_fields: None,
         name: name.into(),
         folder: folder.map(Into::into),
         type_id: type_id.map(Into::into),
@@ -186,6 +187,7 @@ fn a_phone_vault_end_to_end() {
     exchange(&vault);
     folders(&vault);
     doctor(&vault);
+    custom_fields(&vault);
     panic(&vault);
     edit_meta::exercise(&vault, &dir);
 
@@ -1133,4 +1135,38 @@ fn doctor(vault: &Vault) {
     for n in ["Home/Wifi", "Cabin/Wifi", &merged.keeper] {
         vault.delete(n.into()).unwrap();
     }
+}
+
+fn custom_fields(vault: &Vault) {
+    let field = |name: &str, value: Option<&str>, hidden: bool| CustomFieldRecord { name: name.into(), value: value.map(Into::into), hidden };
+
+    let mut new = input("Forum", None, Some("login"), &[("username", "pat"), ("password", "sample-pw")]);
+    new.custom_fields = Some(vec![field("Member id", Some("sample-1"), false), field("PIN", Some("sample-2"), true)]);
+    let saved = vault.add(new).unwrap();
+
+    // The detail lists them in order; a hidden one without its value, read like a password.
+    let d = vault.secret(saved.name.clone()).unwrap();
+    assert_eq!(d.custom_fields.iter().map(|f| (f.name.as_str(), f.value.as_deref(), f.hidden)).collect::<Vec<_>>(), [("Member id", Some("sample-1"), false), ("PIN", None, true)]);
+    assert_eq!(vault.field_value(saved.name.clone(), "pin".into()).unwrap(), "sample-2");
+    assert_eq!(vault.field_value(saved.name.clone(), "password".into()).unwrap(), "sample-pw", "type fields come first");
+
+    // An edit that leaves them out keeps them; one that sends a hidden one without its value keeps
+    // that value; an empty list clears them.
+    vault.update(saved.name.clone(), input("Forum", None, Some("login"), &[("password", "sample-pw-2")])).unwrap();
+    assert_eq!(vault.secret(saved.name.clone()).unwrap().custom_fields.len(), 2);
+    let mut edit = input("Forum", None, Some("login"), &[]);
+    edit.custom_fields = Some(vec![field("PIN", None, true), field("Locker", Some("sample-3"), false)]);
+    vault.update(saved.name.clone(), edit).unwrap();
+    assert_eq!(vault.field_value(saved.name.clone(), "PIN".into()).unwrap(), "sample-2");
+    assert_eq!(vault.secret(saved.name.clone()).unwrap().custom_fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["PIN", "Locker"]);
+    let mut clear = input("Forum", None, Some("login"), &[]);
+    clear.custom_fields = Some(Vec::new());
+    vault.update(saved.name.clone(), clear).unwrap();
+    assert!(vault.secret(saved.name.clone()).unwrap().custom_fields.is_empty());
+
+    // A plain secret can't have them.
+    let mut plain = input("token", None, None, &[(crate::PLAIN_FIELD, "x")]);
+    plain.custom_fields = Some(vec![field("Note", Some("y"), false)]);
+    assert!(vault.add(plain).is_err());
+    vault.delete(saved.name).unwrap();
 }

@@ -70,6 +70,7 @@ pub mod sandbox_lock;
 pub mod sandbox_profiles;
 pub mod sandbox_sweep;
 pub mod cxf;
+pub mod custom_fields;
 pub mod onepux;
 pub mod pm_import;
 pub mod redactor;

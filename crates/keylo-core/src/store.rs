@@ -47,6 +47,8 @@ const CREATED_ATTRIBUTE: &str = "KeyloCreated";
 const SECRET_CHANGED_ATTRIBUTE: &str = "KeyloSecretChanged";
 /// Its tags ("1password", "work"…), one per line. See [`normalize_tags`].
 const TAGS_ATTRIBUTE: &str = "KeyloTags";
+/// Its custom fields' names (never their values): see [`crate::custom_fields`].
+const CUSTOM_FIELDS_ATTRIBUTE: &str = "KeyloCustomFields";
 /// The most tags a secret keeps, and the longest a tag can be (in characters). All of them together
 /// fit one attribute (Windows Credential Manager holds 256 bytes in one).
 pub const MAX_TAGS: usize = 16;
@@ -404,6 +406,15 @@ impl SecretStore {
             _ => None,
         };
         let value: &[u8] = carried.as_deref().map(|v| &v[..]).unwrap_or(&draft.value[..]);
+        // Its custom fields: kept through an edit that doesn't mention them, checked when it does.
+        let (custom_value, custom_names) = match draft.type_id.as_deref().filter(|t| !t.trim().is_empty()) {
+            Some(type_id) => {
+                let t = crate::types::SecretTypeCatalog::in_dir(&self.data_dir).find(Some(type_id)).ok().flatten();
+                crate::custom_fields::on_save(t.as_ref(), old_value.as_deref().map(|v| &v[..]), value)?
+            }
+            None => (None, Vec::new()),
+        };
+        let value: &[u8] = custom_value.as_deref().map(|v| &v[..]).unwrap_or(value);
         if value.len() > MAX_VALUE_BYTES {
             bail!("Value is larger than {} MB.", MAX_VALUE_BYTES / (1024 * 1024));
         }
@@ -450,6 +461,9 @@ impl SecretStore {
         };
         if !tags.is_empty() {
             attributes.insert(TAGS_ATTRIBUTE.to_string(), tags.join("\n"));
+        }
+        if let Some(names) = crate::custom_fields::names_attribute(&custom_names, creds().max_attribute_bytes()) {
+            attributes.insert(CUSTOM_FIELDS_ATTRIBUTE.to_string(), names);
         }
 
         // Its dates: added once; the value's last change only when the value changes. Kept out of
@@ -572,7 +586,7 @@ impl SecretStore {
         // The policy attributes carry over exactly as stored (a restyle mustn't change or sign them),
         // and so does the binary mark (the value isn't touched).
         // Tags aren't changed by a restyle either.
-        for attr in [EGRESS_ATTRIBUTE, COMMAND_ATTRIBUTE, VISIBILITY_ATTRIBUTE, BINARY_ATTRIBUTE, CREATED_ATTRIBUTE, SECRET_CHANGED_ATTRIBUTE, TAGS_ATTRIBUTE] {
+        for attr in [EGRESS_ATTRIBUTE, COMMAND_ATTRIBUTE, VISIBILITY_ATTRIBUTE, BINARY_ATTRIBUTE, CREATED_ATTRIBUTE, SECRET_CHANGED_ATTRIBUTE, TAGS_ATTRIBUTE, CUSTOM_FIELDS_ATTRIBUTE] {
             if let Some(v) = details.attribute(attr).filter(|v| !v.is_empty()) {
                 attributes.insert(attr.to_string(), v.to_string());
             }
@@ -850,6 +864,7 @@ impl SecretStore {
             binary: non_empty(BINARY_ATTRIBUTE),
             visibility: visibility.map(str::to_string),
             tags: stored_rules(raw.attribute(TAGS_ATTRIBUTE)),
+            custom_fields: crate::custom_fields::parse_names(raw.attribute(CUSTOM_FIELDS_ATTRIBUTE)),
         })
     }
 
@@ -1077,6 +1092,7 @@ fn attribute_field(attribute: &str) -> Option<String> {
             COMMAND_ATTRIBUTE => "commands",
             VISIBILITY_ATTRIBUTE => "visibility",
             TAGS_ATTRIBUTE => "tags",
+            CUSTOM_FIELDS_ATTRIBUTE => "custom fields",
             _ => return None,
         }
         .to_string(),
@@ -1122,7 +1138,7 @@ fn value_changes(old: Option<Option<&[u8]>>, new: &[u8], typed: bool) -> Vec<Str
     let parsed_new = typed.then(|| ValueFields::parse(new)).flatten();
     match old {
         None => match parsed_new {
-            Some(n) => n.0.iter().filter(|(_, v)| !v.is_empty()).map(|(k, _)| k.clone()).collect(),
+            Some(n) => n.0.iter().filter(|(_, v)| !v.is_empty()).map(|(k, _)| if k == crate::custom_fields::KEY { "custom fields".to_string() } else { k.clone() }).collect(),
             None if new.is_empty() => vec![],
             None => vec!["value".into()],
         },
@@ -1136,7 +1152,11 @@ fn value_changes(old: Option<Option<&[u8]>>, new: &[u8], typed: bool) -> Vec<Str
                     let mut out: Vec<String> = Vec::new();
                     for k in o.0.keys().chain(n.0.keys()) {
                         // Earlier values (crate::history) are named for what they are.
-                        let shown = if k == crate::history::KEY { "history".to_string() } else { k.clone() };
+                        let shown = match k.as_str() {
+                            crate::history::KEY => "history".to_string(),
+                            crate::custom_fields::KEY => "custom fields".to_string(),
+                            _ => k.clone(),
+                        };
                         if o.0.get(k) != n.0.get(k) && !out.contains(&shown) {
                             out.push(shown);
                         }

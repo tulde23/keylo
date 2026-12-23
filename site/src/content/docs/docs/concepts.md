@@ -17,6 +17,7 @@ Commands and agents refer to secrets like this:
 | `Billing/stripe-key` | the secret's main value, by its full name |
 | `stripe-key` | the same, while no other folder has a `stripe-key` |
 | `prod-db:password` | one field of a secret |
+| `bank:Member number` | one of its [custom fields](#custom-fields), by name |
 | `orders-db@uat` | a [linked secret](/docs/linked-vaults/), from its `uat` environment |
 | `orders-db@prod:password` | one field, from one environment |
 
@@ -69,11 +70,39 @@ agents whose key covers the secret can see them. Don't put a secret in a non-sec
 - You can make your own types in **Settings → Secret types**, on your computer or your phone. They
   sync to your other devices.
 
+## Custom fields
+
+A secret with a type can also have **custom fields**: extra details its type has no place for, like
+a member number, a security question or a second PIN. Each has a name and a value. Turn on
+**Hidden** for one that's secret, and it's treated like a password: masked until you show it, and
+read only after the identity check.
+
+- Add them in the editor with **Add field**, on your computer or your phone. You can rename, hide,
+  reorder and remove them there too.
+- Their values are kept inside the secret's encrypted value, never with its details. Search finds a
+  custom field's name, never its value.
+- Refer to one by its name, like a type's field: `bank:Member number`. A type's own field wins when
+  the names are the same, so Keylo won't let you add a custom field named like one.
+- Names are up to 64 characters, can't contain `:`, and must be different from each other (case
+  doesn't matter). A secret can have up to 64 custom fields.
+- A secret with no type has one value, so it can't have custom fields. In the editor, **Make it a
+  secure note and add a field** changes its type and keeps its value (a login, if it has a
+  username). On the phone that button is there for a new secret; for a saved one, change its
+  **Type** and enter its value again.
+- Importing from another password manager keeps its custom fields this way. See
+  [Custom fields](/docs/import-export-backup/#custom-fields).
+
+:::caution
+Keylo versions from before custom fields show a secret's custom fields as one extra field named
+`_custom`, and an edit there drops them. Update Keylo on all your devices before you edit secrets
+that have custom fields.
+:::
+
 ## Search
 
 One search finds secrets everywhere you look: the desktop app, the phone, the command line
 (`keylo list`), agents (`search_secrets`) and the browser extension. It looks at names, folders,
-websites, usernames, notes and other non-secret fields, never at values. Every word you type has to
+websites, usernames, notes, other non-secret fields and custom field names, never at values. Every word you type has to
 match somewhere. It's forgiving:
 
 - **Case, accents, spaces and punctuation don't matter.** `etrade` finds "E\*TRADE", and `cafe` finds

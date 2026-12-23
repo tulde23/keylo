@@ -77,6 +77,8 @@ once and saves it as an ordinary secret, so it no longer needs the other vault. 
 later don't follow, which is what linking is for.
 
 - An item with a password becomes a login, with its username, website, notes and one-time code key.
+  Its other fields come along as its [custom fields](/docs/concepts/#custom-fields), the secret
+  ones hidden.
   An item with one other secret value becomes an API key. Anything else becomes a secure note with
   each field written out.
 - Imports go through the same steps as importing a file: items you already have are left as they

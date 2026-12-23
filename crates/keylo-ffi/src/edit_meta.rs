@@ -296,7 +296,7 @@ pub(crate) fn exercise(vault: &Vault, dir: &std::path::Path) {
     assert_eq!((one.icon.as_deref(), one.color.as_deref()), (Some("Wallet24"), Some("#10B981")));
     assert!(vault.set_folder_style("tools".into(), None, Some("#12".into())).is_err());
     assert_eq!(vault.secret_style("tools/one".into()).unwrap().default_icon.as_deref(), Some("Wallet24"));
-    vault.add(crate::SecretInput { name: "deep".into(), folder: Some("tools/inner".into()), type_id: None, fields: [(crate::PLAIN_FIELD.to_string(), "x".to_string())].into(), notes: None }).unwrap();
+    vault.add(crate::SecretInput { name: "deep".into(), folder: Some("tools/inner".into()), type_id: None, fields: [(crate::PLAIN_FIELD.to_string(), "x".to_string())].into(), notes: None, custom_fields: None }).unwrap();
     let inner = vault.folder_style("tools/inner".into()).unwrap();
     assert_eq!((inner.icon, inner.default_icon.as_deref(), inner.default_color.as_deref()), (None, Some("Wallet24"), Some("#10B981")));
     vault.delete("tools/inner/deep".into()).unwrap();
@@ -318,6 +318,7 @@ pub(crate) fn exercise(vault: &Vault, dir: &std::path::Path) {
         type_id: Some(spot.id.clone()),
         fields: [("network".to_string(), "CafeNet".to_string()), ("password".to_string(), "latte-art-42".to_string())].into(),
         notes: None,
+        custom_fields: None,
     })
     .unwrap();
     let mut edit = draft(vec![field("network", "SSID", FieldKind::Text), field("password", "Password", FieldKind::Password), field("", "Band", FieldKind::Text)]);

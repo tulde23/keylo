@@ -8,6 +8,7 @@
 //! - A one-time code goes in `otp` as an `otpauth://` link, as KeePassXC writes it.
 //! - Every other field of the secret's type is a field of its own, hidden (protected) when it's
 //!   secret, so a card's number or a database's host keeps its name. Photos are attachments.
+//! - So is each of its custom fields, protected when it's hidden.
 //! - A passkey is an entry with KeePassXC's `KPEX_PASSKEY_*` fields, so KeePassXC can sign in
 //!   with it.
 //! - A plain secret's value is the password; a multi-line one (a key, a certificate) is in the
@@ -237,6 +238,22 @@ fn fill(e: &mut EntryMut<'_>, info: &SecretInfo, t: Option<&SecretTypeDefinition
             }
         }
     }
+    // Its custom fields: each a field of its own, protected when it's hidden.
+    for c in crate::custom_fields::read(value) {
+        let mut name = c.name.clone();
+        let mut n = 2;
+        while taken.iter().any(|x| x.eq_ignore_ascii_case(&name)) || e.get(&name).is_some() {
+            name = format!("{} {n}", c.name);
+            n += 1;
+        }
+        taken.push(name.clone());
+        wrote_anything = true;
+        if c.hidden {
+            e.set_protected(name, c.value.as_str());
+        } else {
+            e.set_unprotected(name, c.value.as_str());
+        }
+    }
     if !notes.trim().is_empty() {
         wrote_anything = true;
         e.set_unprotected(fields::NOTES, notes);
@@ -292,7 +309,11 @@ mod tests {
             notes: Some("Branch 12".into()),
             tags: Some(vec!["money".into()]),
             fields: [("url".to_string(), "https://bank.example.com\nhttps://m.bank.example.com".to_string())].into_iter().collect(),
-            value: json(serde_json::json!({"password": "Sample-Bank-1", "totp": "JBSWY3DPEHPK3PXP"})),
+            value: crate::custom_fields::set(
+                &json(serde_json::json!({"password": "Sample-Bank-1", "totp": "JBSWY3DPEHPK3PXP"})),
+                &[crate::custom_fields::CustomField::new("Member id", "sample-77", false), crate::custom_fields::CustomField::new("PIN", "sample-pin", true)],
+            )
+            .unwrap(),
             ..Default::default()
         });
         save(SecretDraft {
@@ -334,7 +355,10 @@ mod tests {
         assert_eq!(bank.url, "https://bank.example.com");
         assert!(bank.totp.contains("JBSWY3DPEHPK3PXP"));
         assert!(bank.notes.contains("Branch 12"));
-        assert!(bank.notes.contains("KP2A_URL_1: https://m.bank.example.com"));
+        assert!(bank.custom.iter().any(|f| f.name == "KP2A_URL_1" && f.value == "https://m.bank.example.com"));
+        // Its custom fields come back as KeePass fields, the hidden one protected.
+        assert!(bank.custom.iter().any(|f| f.name == "Member id" && f.value == "sample-77" && !f.hidden));
+        assert!(bank.custom.iter().any(|f| f.name == "PIN" && f.value == "sample-pin" && f.hidden));
         assert_eq!(bank.tags, vec!["money".to_string()]);
 
         let wifi = get("Home Wi-Fi");

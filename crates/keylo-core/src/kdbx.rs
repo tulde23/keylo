@@ -9,8 +9,7 @@
 //!   `otpauth://` link (or KeeOtp's `key=…`), KeePass 2's `TimeOtp-*` fields, and the older
 //!   `TOTP Seed` and `TOTP Settings`.
 //! - KeePassXC's passkeys (`KPEX_PASSKEY_*`), each as a Passkey secret beside its login.
-//! - Other fields: plain ones are added to the notes as "Name: value". Hidden (protected) ones
-//!   aren't, because notes aren't encrypted everywhere: they're named as left out.
+//! - Other fields, as the secret's custom fields ([`crate::custom_fields`]): protected ones hidden.
 //! - Expired entries are tagged "expired".
 //! - Field references (`{REF:P@I:…}`, one entry using another's password or user name) are
 //!   followed, so the value comes over rather than the reference. One Keylo can't follow leaves the
@@ -28,7 +27,7 @@ use ::keepass::{Database, DatabaseKey};
 use zeroize::Zeroizing;
 
 use crate::passkey::Passkey;
-use crate::pm_import::{Entry, SkippedRow};
+use crate::pm_import::{CustomField, Entry, SkippedRow};
 use crate::{bail, Error, Result};
 
 /// The most Keylo reads from a database or key file.
@@ -117,7 +116,8 @@ pub(crate) fn read(path: &Path, key: &KeePassKey) -> Result<(String, Vec<Entry>,
 fn walk(group: GroupRef<'_>, path: &str, leave_out: &[uuid::Uuid], refs: &Refs, row: &mut usize, out: &mut Vec<Entry>) {
     for entry in group.entries() {
         *row += 1;
-        out.push(entry_of(&entry, path, refs, *row));
+        let (e, custom) = entry_of(&entry, path, refs, *row);
+        crate::pm_import::push_with_custom_fields(out, e, custom);
     }
     for child in group.groups() {
         if leave_out.contains(&child.id().uuid()) {
@@ -149,7 +149,8 @@ const ONE_TIME_CODE_FIELDS: &[&str] = &[
 ];
 const PASSKEY_PREFIX: &str = "KPEX_PASSKEY_";
 
-fn entry_of(entry: &EntryRef<'_>, folder: &str, refs: &Refs, row: usize) -> Entry {
+/// An entry, and its other fields ([`crate::pm_import::push_with_custom_fields`] keeps them).
+fn entry_of(entry: &EntryRef<'_>, folder: &str, refs: &Refs, row: usize) -> (Entry, Vec<CustomField>) {
     // Each field with its references followed; the names of those with one Keylo couldn't follow.
     let unresolved = std::cell::RefCell::new(Vec::<String>::new());
     let get = |name: &str| {
@@ -184,9 +185,8 @@ fn entry_of(entry: &EntryRef<'_>, folder: &str, refs: &Refs, row: usize) -> Entr
         }
     }
 
-    // The other fields: plain ones into the notes; hidden ones named as left out.
-    let mut extra: Vec<(&str, String)> = Vec::new();
-    let mut hidden: Vec<&str> = Vec::new();
+    // The other fields, kept as custom fields (hidden ones stay hidden).
+    let mut custom: Vec<CustomField> = Vec::new();
     let mut names: Vec<&String> = entry.fields.keys().collect();
     names.sort();
     for name in names {
@@ -197,22 +197,7 @@ fn entry_of(entry: &EntryRef<'_>, folder: &str, refs: &Refs, row: usize) -> Entr
         if value.get().trim().is_empty() {
             continue;
         }
-        if value.is_protected() {
-            hidden.push(name);
-        } else {
-            extra.push((name, get(name)));
-        }
-    }
-    if !extra.is_empty() {
-        let mut text: String = e.notes.trim_end().to_string();
-        if !text.is_empty() {
-            text.push_str("\n\n");
-        }
-        text.push_str(&extra.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\n"));
-        e.notes = Zeroizing::new(text);
-    }
-    if !hidden.is_empty() {
-        e.warnings.push(format!("Left out (hidden fields Keylo has no place for): {}.", hidden.join(", ")));
+        custom.push(CustomField::new(name, &get(name), value.is_protected()));
     }
     let files: Vec<&str> = entry.attachments_named().map(|(name, _)| name).filter(|name| !name.trim().is_empty()).collect();
     if !files.is_empty() {
@@ -239,7 +224,7 @@ fn entry_of(entry: &EntryRef<'_>, folder: &str, refs: &Refs, row: usize) -> Entr
     if e.password.is_empty() && e.totp.is_empty() && e.username.is_empty() && e.url.is_empty() && e.passkeys.is_empty() && !e.notes.trim().is_empty() {
         e.note_only = true;
     }
-    e
+    (e, custom)
 }
 
 /// A KeePass field's name as people see it.
@@ -586,9 +571,10 @@ pub(crate) mod tests {
         assert_eq!(bank.password.as_str(), "s3cret!");
         assert_eq!(bank.url, "https://bank.example.com");
         assert_eq!(bank.totp.as_str(), "otpauth://totp/Bank?secret=JBSWY3DPEHPK3PXP");
-        assert_eq!(bank.notes.as_str(), "Branch 12\n\nCustomer number: 778");
-        assert!(!bank.notes.contains("blue"), "a hidden field never goes into the notes");
-        assert!(bank.warnings.iter().any(|w| w.contains("Security answer")));
+        // Its other fields are its custom fields; the protected one hidden, never in its notes.
+        assert_eq!(bank.notes.as_str(), "Branch 12");
+        let custom: Vec<(&str, &str, bool)> = bank.custom.iter().map(|f| (f.name.as_str(), f.value.as_str(), f.hidden)).collect();
+        assert_eq!(custom, [("Customer number", "778", false), ("Security answer", "blue", true)]);
         assert_eq!(bank.tags, vec!["money".to_string()]);
         std::fs::remove_file(&path).ok();
     }

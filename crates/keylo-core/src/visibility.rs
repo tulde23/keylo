@@ -151,6 +151,7 @@ mod tests {
 
     fn info(name: &str, category: Option<&str>, type_id: Option<&str>, visibility: Option<&str>) -> SecretInfo {
         SecretInfo {
+            custom_fields: Vec::new(),
             tags: Vec::new(),
             name: name.into(),
             category: category.map(str::to_string),

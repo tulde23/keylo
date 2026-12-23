@@ -682,7 +682,7 @@ pub fn read_fields(t: &SecretTypeDefinition, info: &SecretInfo, value: &[u8], de
         fields.insert(k.clone(), v.clone());
     }
     match serde_json::from_slice::<BTreeMap<String, String>>(value) {
-        Ok(secret) => fields.extend(secret.into_iter().filter(|(k, _)| k != FIELDS_HASH && k != crate::history::KEY)),
+        Ok(secret) => fields.extend(secret.into_iter().filter(|(k, _)| k != FIELDS_HASH && k != crate::history::KEY && k != crate::custom_fields::KEY)),
         Err(_) => {
             // A value that isn't JSON (a plain secret whose type was set by hand) is the main field.
             if let (Some(p), Ok(raw)) = (t.primary(), std::str::from_utf8(value)) {
@@ -796,6 +796,7 @@ mod tests {
         assert_eq!(secret[FIELDS_HASH].len(), 64);
         // Never read back as a field.
         let info = SecretInfo {
+            custom_fields: Vec::new(),
             tags: Vec::new(),
             visibility: None,
             name: "home".into(),
@@ -862,6 +863,7 @@ mod tests {
         let fields: BTreeMap<String, String> = [("password".to_string(), "pw".to_string()), ("totp".to_string(), key.to_string())].into();
         let draft = typed_draft(&login, "github", &fields, None, None, None, None).unwrap();
         let info = SecretInfo {
+            custom_fields: Vec::new(),
             tags: Vec::new(),
             visibility: None,
             name: "github".into(),

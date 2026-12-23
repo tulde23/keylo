@@ -324,6 +324,6 @@ impl Vault {
             i += 1;
         }
         let fields: HashMap<String, String> = p.to_fields().into_iter().collect();
-        self.add(SecretInput { name, folder, type_id: Some(core_passkey::TYPE_ID.into()), fields, notes: None })
+        self.add(SecretInput { name, folder, type_id: Some(core_passkey::TYPE_ID.into()), fields, notes: None, custom_fields: None })
     }
 }

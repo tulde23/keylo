@@ -113,8 +113,13 @@ pub fn export(store: &SecretStore) -> Result<Exported> {
                 logins += 1;
             }
             "note" => {
-                let Some(text) = fields.get("note").filter(|n| !n.trim().is_empty()) else { continue };
-                credentials.push(json!({ "type": "note", "content": field("string", text) }));
+                let text = fields.get("note").filter(|n| !n.trim().is_empty());
+                if text.is_none() && crate::custom_fields::read(&secret.value).is_empty() {
+                    continue;
+                }
+                if let Some(text) = text {
+                    credentials.push(json!({ "type": "note", "content": field("string", text) }));
+                }
                 notes += 1;
             }
             _ => {
@@ -132,6 +137,15 @@ pub fn export(store: &SecretStore) -> Result<Exported> {
                 item["scope"] = json!({ "urls": [format!("https://{}", p.rp_id)], "androidApps": [] });
                 passkeys += 1;
             }
+        }
+        // Its custom fields: CXF's own custom-fields credential, a hidden one concealed.
+        let custom = crate::custom_fields::read(&secret.value);
+        if !custom.is_empty() {
+            let list: Vec<Value> = custom
+                .iter()
+                .map(|c| json!({ "id": id_for("field", &format!("{}:{}", info.name, c.name)), "fieldType": if c.hidden { "concealed-string" } else { "string" }, "value": c.value, "label": c.name }))
+                .collect();
+            credentials.push(json!({ "type": "custom-fields", "fields": list }));
         }
         item["credentials"] = Value::Array(credentials);
         if let Some(folder) = info.category.as_deref().filter(|c| !c.is_empty()) {
@@ -222,6 +236,7 @@ pub(crate) fn read(json: &str) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> 
                 }
             }
             let mut notes: Vec<String> = Vec::new();
+            let mut custom: Vec<crate::pm_import::CustomField> = Vec::new();
             let mut has_login = false;
             for c in item["credentials"].as_array().into_iter().flatten() {
                 match c["type"].as_str().unwrap_or("") {
@@ -247,6 +262,31 @@ pub(crate) fn read(json: &str) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> 
                             let digits = c["digits"].as_u64().unwrap_or(6);
                             let period = c["period"].as_u64().unwrap_or(30);
                             e.totp = Zeroizing::new(format!("otpauth://totp/Keylo?secret={secret}&algorithm={alg}&digits={digits}&period={period}"));
+                        }
+                    }
+                    // Fields the app had no place for: kept as custom fields (a concealed one stays
+                    // hidden), each named after its section when it has one.
+                    "custom-fields" => {
+                        let section = text(&c["label"]).trim().to_string();
+                        for f in c["fields"].as_array().into_iter().flatten() {
+                            let label = text(&f["label"]).trim().to_string();
+                            let name = match (section.is_empty(), label.is_empty()) {
+                                (true, _) => label,
+                                (false, true) => section.clone(),
+                                (false, false) => format!("{section} \u{2013} {label}"),
+                            };
+                            let raw = match &f["value"] {
+                                Value::String(v) => v.clone(),
+                                Value::Bool(b) => b.to_string(),
+                                Value::Number(n) => n.to_string(),
+                                _ => String::new(),
+                            };
+                            let kind = text(&f["fieldType"]);
+                            let shown = match kind.as_str() {
+                                "boolean" => if raw.eq_ignore_ascii_case("true") { "Yes".to_string() } else { "No".to_string() },
+                                _ => raw,
+                            };
+                            custom.push(crate::pm_import::CustomField::new(&name, &shown, kind == "concealed-string"));
                         }
                     }
                     "note" => {
@@ -311,12 +351,12 @@ pub(crate) fn read(json: &str) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> 
             e.notes = Zeroizing::new(notes.join("\n\n"));
             if let Some((type_id, fields)) = typed {
                 if fields.0.is_empty() {
-                    if !has_login && e.passkeys.is_empty() && e.notes.trim().is_empty() {
+                    if !has_login && e.passkeys.is_empty() && e.notes.trim().is_empty() && custom.is_empty() {
                         skipped.push(SkippedRow { row, title: title.clone(), reason: format!("Not imported: it's a {} with nothing in it", type_id.replace('_', " ")) });
                     }
                 } else if !has_login && e.passkeys.is_empty() {
                     e.typed = Some((type_id.to_string(), fields));
-                    entries.push(e);
+                    crate::pm_import::push_with_custom_fields(&mut entries, e, custom);
                     continue;
                 } else {
                     // A login with a card in it, say: the login comes in, the rest is named as left out.
@@ -324,12 +364,12 @@ pub(crate) fn read(json: &str) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> 
                 }
             }
             if !has_login && e.passkeys.is_empty() {
-                if e.notes.trim().is_empty() {
+                if e.notes.trim().is_empty() && custom.iter().all(|f| f.value.trim().is_empty()) {
                     continue;
                 }
                 e.note_only = true;
             }
-            entries.push(e);
+            crate::pm_import::push_with_custom_fields(&mut entries, e, custom);
         }
     }
     Ok((format, entries, skipped))
@@ -403,6 +443,25 @@ mod tests {
         let pt = SecretTypeCatalog::default().find(Some(passkey::TYPE_ID)).unwrap().unwrap();
         let back = Passkey::from_fields(&read_fields(&pt, &pk_back.info, &pk_back.value, false)).unwrap();
         assert_eq!(back.public_key_cose().unwrap(), pk.public_key_cose().unwrap());
+    }
+
+    #[test]
+    fn custom_fields_go_both_ways() {
+        let from = store();
+        let t = SecretTypeCatalog::default().find(Some("login")).unwrap().unwrap();
+        let f: BTreeMap<String, String> = [("username".to_string(), "pat".to_string()), ("password".to_string(), "sample-pw".to_string())].into();
+        let mut d = typed_draft(&t, "forum", &f, None, None, None, None).unwrap();
+        d.value = crate::custom_fields::set(&d.value, &[crate::custom_fields::CustomField::new("Member id", "sample-1", false), crate::custom_fields::CustomField::new("PIN", "sample-2", true)]).unwrap();
+        from.save(&d, None).unwrap();
+        let out = export(&from).unwrap();
+        let doc: Value = serde_json::from_str(&out.json).unwrap();
+        let forum = &doc["accounts"][0]["items"][0];
+        let custom = forum["credentials"].as_array().unwrap().iter().find(|c| c["type"] == "custom-fields").unwrap();
+        assert_eq!(custom["fields"][1]["fieldType"], "concealed-string");
+        let to = store();
+        import_cxf(&out.json, None, false, &to).unwrap();
+        let back = crate::custom_fields::read(&to.get("forum").unwrap().value);
+        assert_eq!(back, crate::custom_fields::read(&from.get("forum").unwrap().value));
     }
 
     #[test]

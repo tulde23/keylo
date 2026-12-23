@@ -260,6 +260,20 @@ pub struct SecretDetail {
     pub summary: SecretSummary,
     pub notes: Option<String>,
     pub fields: Vec<FieldInfo>,
+    /// Its custom fields, in order (keylo_core::custom_fields). A hidden one comes without its value:
+    /// read it with [`Vault::field_value`] (its name as the field id), like a password.
+    pub custom_fields: Vec<CustomFieldRecord>,
+}
+
+/// A custom field: an extra field a secret has beyond its type's own.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CustomFieldRecord {
+    pub name: String,
+    /// Its value. In a [`SecretDetail`], None for a hidden one. In a [`SecretInput`], None keeps the
+    /// stored value of the field with this name (a hidden one you didn't reveal).
+    pub value: Option<String>,
+    /// Shown masked and read behind the identity check, like a password.
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -280,6 +294,10 @@ pub struct SecretInput {
     /// Field values by id. When editing, a field left out keeps its value and an empty one clears it.
     pub fields: HashMap<String, String>,
     pub notes: Option<String>,
+    /// Its custom fields, in order: None keeps the stored ones (or none, for a new secret), Some
+    /// replaces them (an empty list clears them). Only a secret with a type can have them.
+    #[uniffi(default = None)]
+    pub custom_fields: Option<Vec<CustomFieldRecord>>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -588,7 +606,11 @@ impl Vault {
             }
             None => vec![FieldInfo { def: plain_def(&secret.value), is_set: !secret.value.is_empty(), value: None }],
         };
-        Ok(SecretDetail { summary: self.summary(&secret.info, &types), notes: secret.info.notes.clone(), fields })
+        let custom_fields = keylo_core::custom_fields::read(&secret.value)
+            .iter()
+            .map(|f| CustomFieldRecord { name: f.name.clone(), value: (!f.hidden).then(|| f.value.clone()), hidden: f.hidden })
+            .collect();
+        Ok(SecretDetail { summary: self.summary(&secret.info, &types), notes: secret.info.notes.clone(), fields, custom_fields })
     }
 
     /// One field's value: the explicit reveal (or copy). A one-time code field gives its setup key;
@@ -610,7 +632,11 @@ impl Vault {
     pub fn add(&self, input: SecretInput) -> Result<SecretSummary> {
         ensure_unlocked()?;
         let types = self.catalog().all()?;
-        let draft = draft(&input, &types, None, (None, None))?;
+        let mut draft = draft(&input, &types, None, (None, None))?;
+        if let Some(custom) = &input.custom_fields {
+            let list: Vec<CoreCustomField> = custom.iter().map(|c| CoreCustomField::new(&c.name, c.value.as_deref().unwrap_or(""), c.hidden)).collect();
+            draft.value = set_custom(&draft, &list)?;
+        }
         let info = keylo_core::two_factor::save_checked(&self.store, &draft, None).map_err(in_app)?;
         Ok(self.summary(&info, &types))
     }
@@ -629,7 +655,19 @@ impl Vault {
             current.insert(k.clone(), v.clone());
         }
         let merged = SecretInput { fields: current, ..input };
-        let draft = draft(&merged, &types, Some(&existing.info), (existing.info.icon.clone(), existing.info.color.clone()))?;
+        let mut draft = draft(&merged, &types, Some(&existing.info), (existing.info.icon.clone(), existing.info.color.clone()))?;
+        if let Some(custom) = &merged.custom_fields {
+            // A hidden field sent back without its value keeps the stored one.
+            let stored = keylo_core::custom_fields::read(&existing.value);
+            let list: Vec<CoreCustomField> = custom
+                .iter()
+                .map(|c| {
+                    let value = c.value.clone().or_else(|| stored.iter().find(|s| s.name.eq_ignore_ascii_case(c.name.trim())).map(|s| s.value.clone())).unwrap_or_default();
+                    CoreCustomField::new(&c.name, &value, c.hidden)
+                })
+                .collect();
+            draft.value = set_custom(&draft, &list)?;
+        }
         let info = keylo_core::two_factor::save_checked(&self.store, &draft, Some(&original_name)).map_err(in_app)?;
         Ok(self.summary(&info, &types))
     }
@@ -729,6 +767,8 @@ impl Vault {
         let secret = self.store.get(&name)?;
         let types = self.catalog().all()?;
         let value = match find_type(&types, secret.info.type_id.as_deref()) {
+            // A type field by id, else a custom field by name.
+            Some(t) if t.field(&field_id).is_none() => keylo_core::custom_fields::find(&secret.value, &field_id).map(|f| f.value.clone()),
             Some(t) => types::read_fields(&t, &secret.info, &secret.value, false).remove(&field_id),
             None if field_id == PLAIN_FIELD => types::decode_text(&secret.value),
             None => None,
@@ -832,6 +872,18 @@ fn summary(s: &SecretInfo, types: &[SecretTypeDefinition], folders: &[CategorySu
 
 /// The draft to save for `input`. `existing` is the secret being edited: a plain secret keeps its
 /// username (typed ones carry it as a field); egress and command rules are always kept.
+/// A draft's value with its custom fields set: only a typed secret can have them (a plain one with
+/// none is left as it is).
+fn set_custom(draft: &SecretDraft, list: &[CoreCustomField]) -> Result<Zeroizing<Vec<u8>>> {
+    if draft.type_id.is_none() {
+        if list.is_empty() {
+            return Ok(draft.value.clone());
+        }
+        return Err(KeyloError::Failed { message: "Only a secret with a type can have custom fields. Choose a type for it first.".into() });
+    }
+    Ok(keylo_core::custom_fields::set(&draft.value, list)?)
+}
+
 fn draft(
     input: &SecretInput,
     types: &[SecretTypeDefinition],
@@ -878,6 +930,8 @@ fn draft(
         }
     }
 }
+
+use keylo_core::custom_fields::CustomField as CoreCustomField;
 
 #[cfg(test)]
 mod tests;

@@ -72,6 +72,10 @@ pub struct SecretInfo {
     /// 1Password, say. See [`crate::store::normalize_tags`].
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Its custom fields' names (and which are hidden), without their values: those are only in the
+    /// encrypted value. See [`crate::custom_fields`].
+    #[serde(default)]
+    pub custom_fields: Vec<crate::custom_fields::CustomFieldName>,
 }
 
 /// A secret together with its value (wiped when dropped).

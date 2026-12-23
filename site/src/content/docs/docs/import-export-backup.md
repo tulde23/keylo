@@ -41,7 +41,7 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
 ## Import from another password manager
 
 1. Export your passwords from the other app. From 1Password, export as 1PUX to keep your vaults
-   and your cards, notes and other items. From Bitwarden, export as JSON to bring your passkeys too.
+   and your cards, notes and other items. From Bitwarden, export as JSON to bring your passkeys, cards and identities too.
    From KeePass, KeePassXC or KeePassDX, skip this step: Keylo opens the database itself. Other apps
    export a CSV file.
 2. In Keylo, open **Settings → Backup & import → Import passwords**, then click **Browse…** and
@@ -52,7 +52,7 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
 |---|---|
 | Chrome, Edge, Brave | the browser's password settings, "Export passwords" |
 | Firefox | `about:logins`, the ⋯ menu, export |
-| Bitwarden | Export vault, as `.json` (brings passkeys too; not "JSON (Encrypted)") or `.csv` |
+| Bitwarden | Export vault, as `.json` (brings passkeys, cards and identities too; not "JSON (Encrypted)") or `.csv` |
 | 1Password | the desktop app's Export, as `.1pux` (keeps vaults and item kinds) or CSV |
 | LastPass | Advanced options, Export |
 | KeePass, KeePassXC, KeePassDX | nothing to export: choose the database itself (the `.kdbx` file) |
@@ -92,8 +92,7 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
   or both that you use in KeePass. Keylo only reads it and never changes it. Each group becomes a
   folder, with its subgroups, and entries keep their tags. One-time codes come along, however
   KeePassXC, KeePass or its plugins saved them. KeePassXC's passkeys come along too. Other fields
-  are added to the entry's notes as "Name: value", except hidden (protected) ones, which the review
-  lists as left out, because notes aren't encrypted everywhere. Expired entries are tagged `expired`.
+  come along as [custom fields](#custom-fields). Expired entries are tagged `expired`.
   An entry that uses another entry's password or username gets the value itself: see
   [KeePass field references](#keepass-field-references).
   The recycle bin, the templates group, attached files and each entry's history aren't imported.
@@ -104,11 +103,36 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
 - Passkeys come across from Bitwarden's JSON export and KeePassXC databases. Each becomes a passkey beside its login, and
   works on your phone like one Keylo made. Keylo uses P-256 passkeys, the kind nearly every site
   uses; any other kind is listed as skipped.
-- Rows with nothing to keep (no password, username, website or notes), and cards and identities in
-  a CSV, aren't imported. The review lists them with the reason. Bitwarden's JSON export brings cards and SSH keys.
+- Rows with nothing to keep (no password, username, website, notes or custom fields), and cards
+  and identities in a CSV, aren't imported. The review lists them with the reason. Bitwarden's JSON
+  export brings cards and SSH keys. Each identity comes in as an **Identity**, with its name and
+  address. Its title, company, email, phone and username come in as custom fields, and its Social
+  Security, passport and license numbers as hidden ones.
 - On your phone, you can skip the file: Android and iOS 26 can move logins, passkeys, one-time codes
   and notes straight from another password manager. See
   [Move between apps on your phone](/docs/mobile-app/#move-between-apps-on-your-phone).
+
+### Custom fields
+
+Extra fields you added in the other app come along as the secret's own
+[custom fields](/docs/concepts/#custom-fields), with their names, in their order. That covers
+Bitwarden's custom fields, KeePass's extra fields, 1Password fields Keylo has no place for, custom
+fields from an app that shares with your phone, and extra fields of items you import from a
+[linked vault](/docs/linked-vaults/).
+
+- **Hidden ones stay hidden.** A hidden field in Bitwarden, a protected one in KeePass or a concealed
+  one in 1Password comes in hidden, so it's masked and read only after your identity check.
+- **A Bitwarden CSV doesn't say which fields were hidden**, so all of its custom fields come in
+  hidden. Show one and turn off **Hidden** in the editor if it isn't secret. Bitwarden's JSON export
+  keeps the difference, so use it when you can.
+- **Bitwarden's yes/no fields** come in as "Yes" or "No". Its linked fields only point to the
+  username or password, which come in anyway.
+- **An item with only custom fields** (no password, website or notes) comes in as a secure note that
+  holds them.
+- **A field named like one of the type's own** (say, "Website" on a login) gets " (custom)" added to
+  its name, and a repeated name gets a number, so none is lost.
+
+The review says how many custom fields each item keeps, like "3 custom fields kept (1 hidden)".
 
 ### KeePass field references
 
@@ -184,8 +208,8 @@ export everything or one folder (with its subfolders).
 
 | Format | For |
 |---|---|
-| Bitwarden | A CSV for Bitwarden, and other apps that import a Bitwarden CSV. Keeps folders, one-time codes, notes and other fields. |
-| Browser | A CSV for Chrome, Edge, Firefox, Apple Passwords, KeePassXC and most other password managers. Name, website, username and password, with other details in the note. |
+| Bitwarden | A CSV for Bitwarden, and other apps that import a Bitwarden CSV. Keeps folders, one-time codes, notes and other fields, custom fields included. |
+| Browser | A CSV for Chrome, Edge, Firefox, Apple Passwords, KeePassXC and most other password managers. Name, website, username and password, with other details (custom fields too) in the note. |
 | KeePass database | An encrypted `.kdbx` file for KeePassXC, KeePass, KeePassDX, Strongbox and other KeePass apps. Keeps the most: see below. |
 
 The two CSV formats hold every value in plain text. Save the file somewhere that doesn't sync, and
@@ -211,7 +235,8 @@ What goes in:
   websites become `KP2A_URL_1`, `KP2A_URL_2` and so on, which KeePassXC and Keepass2Android use.
 - One-time codes go in the `otp` field, where KeePassXC and KeePassDX show the code.
 - Every other field keeps its name, such as a card's number or a server's host. Secret fields stay
-  hidden.
+  hidden. So do custom fields: each one is a KeePass field with its name, and a hidden one stays
+  protected.
 - Passkeys use KeePassXC's passkey fields, so KeePassXC can sign in with them.
 - Photos and files (a keystore, a `.p12`) become attachments.
 
@@ -268,7 +293,8 @@ networks, choose its type above the list, then **Select all**.
 
 A login prints its website, username, password and one-time code setup key, plus its notes, where
 recovery codes usually are. Other types print their own fields, such as a Wi-Fi network's name and
-password. Photos and linked secrets are left out.
+password. Custom fields print after them, the hidden ones marked like a password. Photos and
+linked secrets are left out.
 
 Passkeys are never printed. Nobody can type a passkey back in, and the page would hold its private key.
 For an account you sign in to with a passkey, keep its recovery codes in a note and print that.

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Bot, Check, ChevronDown, Palette, Copy, Download, Expand, ExternalLink, Eye, EyeOff, FileText, FileUp, FolderInput, Globe, History, KeyRound, Link2, ListChecks, Lock, Monitor, MoreHorizontal, Pencil, Pin, PinOff, Plus, RotateCcw, Send, ShieldAlert, Sparkles, Terminal, Trash2, X, Zap, Activity, UserRound, Users, Upload } from "lucide-react";
-import { api, dateLabel, formatBytes, POLICY_DENY_ALL, type AccessKey, type AppInfo, type CategorySummary, type AccountKindInfo, type EarlierValue, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
+import { api, dateLabel, formatBytes, POLICY_DENY_ALL, type AccessKey, type AppInfo, type CategorySummary, type AccountKindInfo, type CustomFieldValue, type EarlierValue, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import CommandBuilder, { type CommandPreset } from "./CommandBuilder";
 import { mergeBursts, toEntry, type Entry } from "./ActivityView";
 import type { Run } from "../App";
@@ -123,6 +123,17 @@ export default function SecretDetail(props: {
   const toast = useToast();
   const link = secret?.link ?? null;
   const [revealed, setRevealed] = useState<Record<string, string> | null>(null);
+  // Its custom fields: plain ones load with the secret; hidden ones' values come with Show.
+  const [custom, setCustom] = useState<CustomFieldValue[]>([]);
+  const [customShown, setCustomShown] = useState<CustomFieldValue[] | null>(null);
+  const customKey = `${secret?.name ?? ""}|${secret?.updatedAt ?? ""}|${JSON.stringify(secret?.customFields ?? [])}`;
+  useEffect(() => {
+    setCustomShown(null);
+    if (!secret || secret.linked || !secret.type) { setCustom([]); return; }
+    let live = true;
+    api.customFields(secret.name, false).then((f) => { if (live) setCustom(f); }).catch(() => { if (live) setCustom([]); });
+    return () => { live = false; };
+  }, [customKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [copied, setCopied] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [environment, setEnvironment] = useState<string | null>(link?.defaultEnvironment ?? null);
@@ -205,11 +216,16 @@ export default function SecretDetail(props: {
   const copyName = () => copyText(secret.name, "name");
 
   const reveal = async () => {
-    if (revealed) return setRevealed(null);
+    if (revealed) { setCustomShown(null); return setRevealed(null); }
     setReading(!!link);
     const values = await run(() => api.reveal(secret.name, false, env));
     setReading(false);
     if (values) setRevealed(values);
+    // The same identity check covers its hidden custom fields.
+    if (values && !link && custom.some((f) => f.hidden)) {
+      const all = await run(() => api.customFields(secret.name, true));
+      if (all) setCustomShown(all);
+    }
     // It turned out to be binary (saved before that was recorded): it's marked now; pick that up.
     if (values && !link && !type && !secret.binary && !("value" in values)) await props.onChanged();
   };
@@ -451,6 +467,32 @@ export default function SecretDetail(props: {
                 )}
                 <button className="icon-button small" onClick={() => copy(r.id)} disabled={reading} title={`Copy ${r.label.toLowerCase()}`} aria-label={`Copy ${r.label}`}>
                   {copied === r.id ? <Check size={15} /> : <Copy size={15} />}
+                </button>
+              </dd>
+            </div>
+          );
+        })}
+        {!link && custom.map((f) => {
+          const value = f.hidden ? (revealed ? customShown?.find((c) => c.name === f.name)?.value ?? null : null) : f.value;
+          const mark = `custom:${f.name}`;
+          return (
+            <div className="field-row" key={mark}>
+              <dt title="A custom field">{f.name}</dt>
+              <dd>
+                {value === null ? (
+                  <span className="masked" aria-label="hidden">••••••••••••</span>
+                ) : (
+                  <span className={`field-value${value.includes("\n") ? " multiline" : ""}${f.hidden ? " mono" : ""}`}>{value}</span>
+                )}
+                <button className="icon-button small" onClick={async () => {
+                  const seconds = await run(() => api.copy(secret.name, f.name));
+                  if (seconds !== undefined) {
+                    setCopied(mark);
+                    setTimeout(() => setCopied(null), 1500);
+                    toast(`Copied. The clipboard clears in ${seconds}s.`);
+                  }
+                }} title={`Copy ${f.name}`} aria-label={`Copy ${f.name}`}>
+                  {copied === mark ? <Check size={15} /> : <Copy size={15} />}
                 </button>
               </dd>
             </div>

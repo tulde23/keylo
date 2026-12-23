@@ -882,6 +882,7 @@ mod tests {
 
     fn info(name: &str, category: Option<&str>, commands: &[&str]) -> SecretInfo {
         SecretInfo {
+            custom_fields: Vec::new(),
             tags: Vec::new(),
             visibility: None,
             name: name.into(),

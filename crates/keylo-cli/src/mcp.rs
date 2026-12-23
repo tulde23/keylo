@@ -49,7 +49,7 @@ fn instructions() -> String {
         "Keylo holds the user's secrets (API keys, passwords, tokens) on this {}.
 - Find secrets with search_secrets. Each result says what your access key allows: \"run\" or \"needs approval\".
 - Secrets have types (login, api_key, database, ssh_key, server, email_account, credit_card, and more: list_types has them all; plus the user's custom ones) with named fields; search results include each
-  secret's field schema. A secret's name is its folder path (e.g. \"aws/api-key\"); reference it by the name search_secrets gives, or by a unique leaf (\"api-key\"). Address one field as \"name:field\" (e.g. \"prod-db:connection_string\"); a bare name means its main value.
+  secret's field schema. A secret's name is its folder path (e.g. \"aws/api-key\"); reference it by the name search_secrets gives, or by a unique leaf (\"api-key\"). Address one field as \"name:field\" (e.g. \"prod-db:connection_string\"); a bare name means its main value. A secret's own custom fields are listed with \"custom\": true and addressed by name the same way (\"bank:Member number\").
 - Some secrets are links (type \"link\") to items in another vault such as 1Password, Bitwarden or a cloud secret manager (AWS, Azure, Google Cloud, HashiCorp Vault, Doppler); they work the same way and are read
   live from that vault, which may ask the user to unlock it.
 - Some links are per environment (search_secrets lists their \"environments\"): add \"@env\" to choose one, e.g.
@@ -1493,6 +1493,17 @@ impl Server {
                         all.insert(f.id.clone(), v.clone());
                     }
                 }
+                // Its custom fields, by name, after the type's own (a hidden one redacted like a
+                // password).
+                for c in keylo_core::custom_fields::read(&secret.value) {
+                    if all.keys().any(|k| k.eq_ignore_ascii_case(&c.name)) {
+                        continue;
+                    }
+                    if c.hidden {
+                        redactor.add(&format!("{}:{}", info.name, c.name), &c.value);
+                    }
+                    all.insert(c.name.clone(), c.value.clone());
+                }
             }
         }
         Ok(all)
@@ -1541,7 +1552,7 @@ impl Server {
             None | Some("value") => t.as_ref().and_then(|t| t.primary()).map(|p| p.id.clone()).unwrap_or_else(|| "value".into()),
             Some(f) => f.to_string(),
         };
-        if let Some(v) = all.get(&id) {
+        if let Some(v) = all.get(&id).or_else(|| all.iter().find(|(k, _)| k.eq_ignore_ascii_case(&id)).map(|(_, v)| v)) {
             return Ok(v.clone());
         }
         let keys: Vec<&str> = all.keys().map(String::as_str).collect();
@@ -1597,6 +1608,8 @@ fn schema(t: Option<&SecretTypeDefinition>, s: &SecretInfo) -> Value {
                         }
                         o
                     })
+                    // Its custom fields, by name (addressed as "name:Field name").
+                    .chain(s.custom_fields.iter().map(|c| json!({ "name": c.name, "label": c.name, "secret": c.hidden, "custom": true })))
                     .collect(),
             )
         }

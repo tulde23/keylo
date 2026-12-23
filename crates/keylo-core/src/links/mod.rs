@@ -722,6 +722,7 @@ mod tests {
 
     pub(crate) fn info_from(draft: &SecretDraft) -> SecretInfo {
         SecretInfo {
+            custom_fields: Vec::new(),
             tags: Vec::new(),
             visibility: None,
             name: draft.name.clone(),

@@ -81,7 +81,7 @@ List secret types and their fields.
 keylo get NAME [--clip] [--out FILE] [--field F] [--both]
 ```
 
-Print the value (a typed secret's main field, or `--field F`).
+Print the value (a typed secret's main field, or `--field F`: one of its type's fields or a custom field's name).
 
 ```
 keylo get NAME NAME... --json
@@ -242,7 +242,7 @@ Run CMD with secrets as environment variables; `--file` writes one to a temp fil
 - `--check` confirms each value arrives without running anything.
 - Started by an AI agent (or with no terminal), it asks for a fresh check instead of riding your unlock.
 
-`NAME:FIELD` maps one field (`prod-db:password`); `NAME@ENV` picks a per-environment link.
+`NAME:FIELD` maps one field (`prod-db:password`), or a custom field by its name (`bank:Member` number); `NAME@ENV` picks a per-environment link.
 
 ### `keylo shell`
 
