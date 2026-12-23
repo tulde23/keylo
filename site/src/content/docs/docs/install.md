@@ -11,7 +11,7 @@ These links always get the newest version:
 | macOS (Apple silicon) | [Keylo for Mac](/download/macos) |
 | Linux x64 | [Debian/Ubuntu package](/download/linux) · [Fedora/openSUSE package](/download/linux-rpm) · [Tarball](/download/linux-tar) |
 | Linux ARM64 | [Debian/Ubuntu package](/download/linux-arm64) · [Fedora/openSUSE package](/download/linux-arm64-rpm) · [Tarball](/download/linux-arm64-tar) |
-| Browser extension | [Firefox](https://addons.mozilla.org/firefox/addon/keylo/) · [Chrome and Brave](https://chromewebstore.google.com/detail/keylo/fnfmechocffgfcokphippppedfeajcfa) · Edge: store coming soon, so for now [load it yourself](/docs/browser-extension/#chrome-edge-and-brave) · Safari: [comes with the Mac app](/docs/browser-extension/#add-the-extension) |
+| Browser extension | [Firefox](https://addons.mozilla.org/firefox/addon/keylo/) · [Chrome and Brave](https://chromewebstore.google.com/detail/keylo/fnfmechocffgfcokphippppedfeajcfa) · [Edge](https://microsoftedge.microsoft.com/addons/detail/keylo/knkphfnnkjpmhlhbhnbdafmlhhfjgdjd) · Safari: [comes with the Mac app](/docs/browser-extension/#add-the-extension) |
 
 The files come from Keylo's [latest release on GitHub](/download). There, each file is also listed with
 its version in the name, like `Keylo_2.4.130_x64-setup.exe` for `Keylo-windows-x64-setup.exe`. Either

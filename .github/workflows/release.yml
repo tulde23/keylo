@@ -60,7 +60,8 @@
 # With them, each release whose extension changed is sent to Keylo's listing on addons.mozilla.org
 # for review. Set the repository variable AMO_CHANNEL to "unlisted" to have Mozilla sign each
 # release for download from GitHub instead (keylo-<v>-browser-firefox.xpi). The Chrome Web Store
-# and Edge Add-ons get a release by hand: .github/workflows/browser-stores.yml.
+# and Edge Add-ons get each release whose extension changed from .github/workflows/browser-stores.yml
+# (its secrets are listed there).
 #
 # Supply chain:
 #   - Every Rust build runs with --locked (tauri build passes it on to cargo after "--"), so a
@@ -423,6 +424,7 @@ jobs:
       attestations: write
     outputs:
       version: ${{ steps.version.outputs.version }}
+      extension-changed: ${{ steps.extension.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -442,6 +444,25 @@ jobs:
 
       - name: Browser extension
         run: bash browser/package.sh "$VERSION" out
+
+      # Whether the Chrome and Edge extension changed since the latest release: the browser-stores
+      # job submits a new version only then, so the stores don't review an unchanged extension for
+      # every app release. A run started by hand always counts as changed.
+      - name: Did the extension change
+        id: extension
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          changed=true
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
+          if [ -n "$latest" ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            # GitHub lists at most 300 files: more counts as changed.
+            n=$(gh api "repos/$GITHUB_REPOSITORY/compare/$latest...$GITHUB_SHA" \
+              --jq 'if (.files | length) >= 300 then 1 else [.files[].filename | select(startswith("browser/extension/"))] | length end')
+            [ "$n" = 0 ] && changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "Extension changed since ${latest:-the start}: $changed"
 
       # Firefox Add-ons (see AMO_JWT_ISSUER above). "listed" sends the version for review and doesn't
       # wait for it, and is skipped when the extension hasn't changed since the latest release;
@@ -708,3 +729,21 @@ jobs:
     secrets:
       CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
       WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+
+  # The Chrome Web Store and Microsoft Edge Add-ons (see browser-stores.yml): when the extension
+  # changed, signs the Chrome upload with Keylo's key and submits both for review. A store without
+  # its secrets is skipped; a failure here doesn't undo the release.
+  browser-stores:
+    needs: release
+    if: needs.release.outputs.extension-changed == 'true'
+    uses: ./.github/workflows/browser-stores.yml # zizmor: ignore[self-repository] -- the ./ form every tool understands
+    with:
+      version: ${{ needs.release.outputs.version }}
+    secrets:
+      CWS_CRX_PRIVATE_KEY: ${{ secrets.CWS_CRX_PRIVATE_KEY }}
+      CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+      CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+      CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+      CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+      EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+      EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}

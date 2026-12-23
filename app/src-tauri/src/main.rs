@@ -403,8 +403,9 @@ fn main() {
             if approving {
                 WebviewWindowBuilder::new(app, "approve", WebviewUrl::App("index.html#approve".into()))
                     .title("Keylo: approve access")
-                    .inner_size(480.0, 440.0)
-                    .resizable(false)
+                    .inner_size(500.0, 520.0)
+                    .min_inner_size(420.0, 320.0)
+                    .resizable(true)
                     .minimizable(false)
                     .maximizable(false)
                     .always_on_top(true)

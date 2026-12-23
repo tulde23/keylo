@@ -1,35 +1,63 @@
-# Sends a released browser extension to the Chrome Web Store and Microsoft Edge Add-ons, by hand
+# Sends a released browser extension to the Chrome Web Store and Microsoft Edge Add-ons. release.yml
+# calls this after every release; it can also be run by hand for a release that's already out
 # (Actions → browser-stores → Run workflow). Firefox Add-ons gets each release from release.yml.
-#
 # The stores' APIs only update an extension that's already listed: the first upload to each store
-# is by hand (browser/store/README.md). Then add these, and this workflow does the rest.
+# is by hand (browser/store/README.md). A store whose secrets aren't set is skipped with a notice.
 #
-# Chrome: the listing has verified uploads turned on, so the store takes only a CRX signed with a
-# key that lives in Keylo, never in GitHub (browser/store/sign-crx.sh). The Chrome job below would
-# be refused; it stays for a listing without verified uploads, and is off unless ticked.
+# Chrome: the listing has verified uploads turned on, so the store takes only a CRX signed with
+# Keylo's own key. A stolen Google account or API token alone still can't publish a version.
+# The job signs the release's store zip with browser/store/sign-crx.sh and checks the result
+# against browser/store/chrome-store-public-key.pem before uploading it.
 #
 # Chrome Web Store (API v2):
-#   secrets   CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN   an OAuth client and a refresh token
+#   secrets   CWS_CRX_PRIVATE_KEY                                    the signing key (PEM), the same as
+#                                                                    keylo/chrome-web-store-signing-key
+#             CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN   an OAuth client and a refresh token
 #                                                                    for the chromewebstore scope
 #             CWS_PUBLISHER_ID                                       your publisher id
 #   variable  CWS_ITEM_ID                                            the extension's id in the store
 # Microsoft Edge Add-ons (API v1.1, Partner Center → Microsoft Edge → Publish API):
 #   secrets   EDGE_CLIENT_ID, EDGE_API_KEY
 #   variable  EDGE_PRODUCT_ID                                        the product id in Partner Center
-# A store whose secrets aren't set is skipped with a notice. Both run in the "release" environment,
-# so its protection rules apply.
+# All of them live in the "release" environment, so its protection rules apply.
 name: browser-stores
 
 on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      chrome:
+        type: boolean
+        default: true
+      edge:
+        type: boolean
+        default: true
+    secrets:
+      CWS_CRX_PRIVATE_KEY:
+        required: false
+      CWS_CLIENT_ID:
+        required: false
+      CWS_CLIENT_SECRET:
+        required: false
+      CWS_REFRESH_TOKEN:
+        required: false
+      CWS_PUBLISHER_ID:
+        required: false
+      EDGE_CLIENT_ID:
+        required: false
+      EDGE_API_KEY:
+        required: false
   workflow_dispatch:
     inputs:
       version:
         description: Version already released on GitHub, e.g. 2.5.140
         required: true
       chrome:
-        description: Upload to the Chrome Web Store and submit for review (refused while verified uploads are on)
+        description: Sign, upload to the Chrome Web Store and submit for review
         type: boolean
-        default: false
+        default: true
       edge:
         description: Upload to Microsoft Edge Add-ons and submit for review
         type: boolean
@@ -51,6 +79,10 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Download
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,7 +90,24 @@ jobs:
           [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || { echo "::error::'$VERSION' isn't a version"; exit 1; }
           gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "keylo-$VERSION-browser-chrome-store.zip" --dir "$RUNNER_TEMP"
 
+      - name: Sign
+        id: sign
+        env:
+          CRX_KEY: ${{ secrets.CWS_CRX_PRIVATE_KEY }}
+        run: |
+          if [ -z "$CRX_KEY" ]; then
+            echo "::notice::Chrome Web Store skipped: the CWS_CRX_PRIVATE_KEY secret isn't set."
+            exit 0
+          fi
+          key="$RUNNER_TEMP/crx-key/key.pem"
+          (umask 077; mkdir -p "$(dirname "$key")"; printf '%s\n' "$CRX_KEY" > "$key")
+          trap 'rm -rf "$RUNNER_TEMP/crx-key"' EXIT
+          CRX_KEY_FILE="$key" bash browser/store/sign-crx.sh \
+            "$RUNNER_TEMP/keylo-$VERSION-browser-chrome-store.zip" "$RUNNER_TEMP"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
       - name: Upload and publish
+        if: steps.sign.outputs.signed == 'true'
         env:
           CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
@@ -76,8 +125,9 @@ jobs:
             --data-urlencode "refresh_token=$REFRESH_TOKEN" --data-urlencode grant_type=refresh_token | jq -r .access_token)
           echo "::add-mask::$token"
           item="publishers/$PUBLISHER_ID/items/$ITEM_ID"
-          curl -fsS -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/zip" \
-            --data-binary "@$RUNNER_TEMP/keylo-$VERSION-browser-chrome-store.zip" \
+          # Verified uploads: the signed CRX, never the zip (the store would refuse it).
+          curl -fsS -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/octet-stream" \
+            --data-binary "@$RUNNER_TEMP/keylo-$VERSION-browser-chrome-store.crx" \
             "https://chromewebstore.googleapis.com/upload/v2/$item:upload" | jq .
           curl -fsS -X POST -H "Authorization: Bearer $token" \
             "https://chromewebstore.googleapis.com/v2/$item:publish" | jq .

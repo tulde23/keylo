@@ -212,7 +212,7 @@ async function pageLogins(t) {
   } catch (e) {
     if (!e.locked) throw e;
     const status = await keylo.raw("status").catch(() => ({}));
-    return { locked: true, verifier: status.verifier, logins: [], site: siteOf(t.url) };
+    return { locked: true, verifier: status.verifier, outdated: e.outdated || status.outdated || null, logins: [], site: siteOf(t.url) };
   }
 }
 
@@ -597,6 +597,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       error: e.message, locked: !!e.locked, unlinked: !!e.unlinked, notRunning: !!e.notRunning, unreachable: !!e.unreachable,
       flagged: !!e.flagged, needsConsent: !!e.needsConsent, refused: !!e.refused, frameCheck: !!e.frameCheck,
       noSite: !!e.noSite, expired: !!e.expired, verifier: typeof e.verifier === "string" ? e.verifier : undefined,
+      outdated: e.outdated || undefined,
     }));
     return true;
   };
