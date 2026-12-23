@@ -422,7 +422,22 @@ fn handle(json: &str, from_keylo: bool) -> Value {
     }
 }
 
+/// Answers one request, and says which extension protocol this app speaks (see
+/// `browser::PROTOCOL`), on every answer, so the extension can tell when one of the two is too old.
 fn handle_request(r: HostRequest) -> Value {
+    let mut reply = answer_request(r);
+    stamp_protocol(&mut reply);
+    reply
+}
+
+fn stamp_protocol(reply: &mut Value) {
+    if let Some(fields) = reply.as_object_mut() {
+        fields.insert("protocol".into(), json!(browser::PROTOCOL));
+        fields.insert("minProtocol".into(), json!(browser::MIN_EXTENSION_PROTOCOL));
+    }
+}
+
+fn answer_request(r: HostRequest) -> Value {
     match r.kind() {
         "status" | "link" | "link-poll" => {
             let Some(app) = APP.get() else { return no("Keylo is starting. Try again in a moment.") };
@@ -948,6 +963,15 @@ fn consent(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_answer_says_which_protocol_the_app_speaks() {
+        let mut answer = no("Keylo is starting. Try again in a moment.");
+        stamp_protocol(&mut answer);
+        assert_eq!(answer["protocol"], json!(browser::PROTOCOL));
+        assert_eq!(answer["minProtocol"], json!(browser::MIN_EXTENSION_PROTOCOL));
+        assert!(browser::MIN_EXTENSION_PROTOCOL <= browser::PROTOCOL);
+    }
 
     fn line(origin: &str) -> String {
         HostRequest { origin: origin.into(), browser: "Google Chrome".into(), request: json!({ "type": "status" }) }.line()

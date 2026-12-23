@@ -30,6 +30,16 @@ use crate::{access, bail, paths, Error, Result};
 
 /// The native messaging host's name, as the extension calls it.
 pub const HOST_NAME: &str = "dev.keylo.browser";
+
+/// The version of the messages between the browser extension and the Keylo app. The app and the
+/// extension update separately (the stores review each extension version, which can take days), so
+/// each says which version it speaks and the oldest it still understands. Raise `PROTOCOL` when the
+/// app starts sending or expecting something an older extension can't handle, and
+/// `MIN_EXTENSION_PROTOCOL` when the app stops understanding an older extension. The extension keeps
+/// the same pair in browser/extension/keylo.js and asks you to update whichever side is behind.
+pub const PROTOCOL: u32 = 1;
+/// The oldest extension protocol this app still answers correctly.
+pub const MIN_EXTENSION_PROTOCOL: u32 = 1;
 /// The extension's id when loaded unpacked (from the release's browser-chrome.zip) in Chrome, Edge,
 /// Brave and the other Chromium browsers: fixed by the public key in its manifest.
 pub const CHROME_EXTENSION_ID: &str = "dhkipcgiinpgfnokinhdppcnnpcajein";
