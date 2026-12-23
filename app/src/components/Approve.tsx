@@ -54,6 +54,8 @@ export default function Approve() {
         <ShieldAlert size={28} />
         <h1>{title}</h1>
       </header>
+      {/* Everything about the request scrolls; the buttons below stay in view, however long it is. */}
+      <div className="approve-body">
       {request.untrusted && (
         <section className="approve-untrusted" role="note">
           <h2><HelpCircle size={18} aria-hidden /> Why Keylo is asking</h2>
@@ -81,6 +83,8 @@ export default function Approve() {
           ? <>Check the address and the body: this request changes something. Allowing sends this one request; the next change asks again. Names in {"{{braces}}"} are filled in with the secret's value, which the agent never sees. Allowing asks for {request.verifierName}.</>
           : <>The agent won't see the values. Allow once covers this exact command (or, for an API call, this method and address) until your Keylo session ends; anything else asks again. Allowing asks for {request.verifierName}.</>}
       </p>
+      {phase === "failed" && <p className="error-text">{error ?? `${request.verifierName} didn't confirm.`} Nothing was allowed.</p>}
+      </div>
       {phase === "verifying" ? (
         <div className="approve-waiting" role="status" aria-live="polite">
           <span className="approve-spinner" aria-hidden />
@@ -90,16 +94,13 @@ export default function Approve() {
           </div>
         </div>
       ) : phase === "failed" ? (
-        <>
-          <p className="error-text">{error ?? `${request.verifierName} didn't confirm.`} Nothing was allowed.</p>
-          <footer className="approve-actions">
-            <button ref={deny} className="button" onClick={() => answer("deny")}>Deny</button>
-            <span className="toolbar-gap" />
-            <button className="button primary" onClick={() => answer(choice)} autoFocus>
-              <Fingerprint size={16} /> Try again
-            </button>
-          </footer>
-        </>
+        <footer className="approve-actions">
+          <button ref={deny} className="button" onClick={() => answer("deny")}>Deny</button>
+          <span className="toolbar-gap" />
+          <button className="button primary" onClick={() => answer(choice)} autoFocus>
+            <Fingerprint size={16} /> Try again
+          </button>
+        </footer>
       ) : (
         <footer className="approve-actions">
           <button ref={deny} className="button" onClick={() => answer("deny")} disabled={busy || !ready}>Deny</button>
