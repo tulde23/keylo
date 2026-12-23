@@ -87,14 +87,13 @@ Then [link Safari](#link-your-browser) from the Keylo button in the toolbar. Saf
 
 ### Chrome, Edge and Brave
 
-In Chrome or Brave:
-
-1. Open [Keylo in the Chrome Web Store](https://chromewebstore.google.com/detail/keylo/fnfmechocffgfcokphippppedfeajcfa)
-   and choose **Add to Chrome** (Brave's button says **Add to Brave**). The store keeps it up to date.
+1. Open Keylo in your browser's store:
+   - Chrome or Brave: [Keylo in the Chrome Web Store](https://chromewebstore.google.com/detail/keylo/fnfmechocffgfcokphippppedfeajcfa),
+     then choose **Add to Chrome** (Brave's button says **Add to Brave**).
+   - Edge: [Keylo in Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/keylo/knkphfnnkjpmhlhbhnbdafmlhhfjgdjd), then choose **Get**.
 2. Pin the Keylo button to the toolbar, so it's easy to reach.
 
-Keylo is coming to [Edge Add-ons](https://microsoftedge.microsoft.com/addons/) too. In Edge until
-then, or to try a newer build, load it yourself:
+To try a newer build before it reaches the store, load it yourself:
 
 1. Download [`keylo-VERSION-browser-chrome.zip`](/download/browser-chrome) from the latest release
    and unzip it into a folder that can stay where it is.
@@ -103,7 +102,18 @@ then, or to try a newer build, load it yourself:
 4. Pin the Keylo button to the toolbar.
 
 A copy you load yourself doesn't update itself. Load the new zip after each release, or switch to the
-store version when it's out. Each copy is linked on its own.
+store version. Each copy is linked on its own.
+
+### Updates
+
+The store version updates itself. Browsers check for updates every few hours, and each store
+reviews a new version first, which can take a few days. To update now, open your browser's
+extensions page, turn on **Developer mode** and choose **Update**. Firefox: **Check for Updates** in
+the gear menu on `about:addons`. Safari's extension updates with the Mac app.
+
+The Keylo app updates on its own schedule, so for a while one can be newer than the other. That's
+fine almost always. When one is too old for the other, the Keylo button says which to update:
+**Update the Keylo extension** or **Update the Keylo app**.
 
 Keylo sets up each browser it finds when the app starts, so the extension can reach it. If the
 extension says **Keylo isn't set up in this browser yet**, open the Keylo app once, or run

@@ -9,12 +9,26 @@
 const keylo = (() => {
   const HOST = "dev.keylo.browser";
   const TOKEN = "keyloToken";
+  // The messages this extension speaks, and the oldest Keylo app it still works with: the same pair
+  // as PROTOCOL and MIN_EXTENSION_PROTOCOL in crates/keylo-core/src/browser.rs. The app and the
+  // extension update separately (the stores review each extension version), so each reply says
+  // which the app speaks, and `outdated` names the side that's too old: "extension" or "app".
+  const PROTOCOL = 1;
+  const MIN_APP_PROTOCOL = 1;
   let next = 1;
+
+  /** Which side is too old for the other, from a reply's protocol fields; null when they match. */
+  function outdated(reply) {
+    if (!reply || typeof reply.protocol !== "number") return null; // keylo itself answered, or an older app
+    if (PROTOCOL < (reply.minProtocol || 1)) return "extension";
+    if (reply.protocol < MIN_APP_PROTOCOL) return "app";
+    return null;
+  }
 
   /** One request to Keylo, without the token. Rejects with an Error that says why (see `failure`). */
   function raw(type, fields = {}) {
     return new Promise((resolve, reject) => {
-      chrome.runtime.sendNativeMessage(HOST, { id: next++, type, ...fields }, (reply) => {
+      chrome.runtime.sendNativeMessage(HOST, { id: next++, type, protocol: PROTOCOL, ...fields }, (reply) => {
         const failure = chrome.runtime.lastError;
         if (failure) {
           const e = new Error(failure.message || String(failure));
@@ -32,8 +46,10 @@ const keylo = (() => {
           e.exists = !!(reply && reply.exists);
           e.frameCheck = !!(reply && reply.frameCheck);
           if (reply && typeof reply.verifier === "string") e.verifier = reply.verifier; // "Windows Hello", when locked
+          e.outdated = outdated(reply);
           return reject(e);
         }
+        reply.outdated = outdated(reply);
         resolve(reply);
       });
     });
@@ -198,5 +214,5 @@ const keylo = (() => {
     return clicked || frames.find((f) => f.frameId === 0) || [...frames].sort((a, b) => b.area - a.area)[0] || null;
   }
 
-  return { raw, ask, fill, fillForm, formActions, target, pickFrame, newCode, TOKEN };
+  return { raw, ask, fill, fillForm, formActions, target, pickFrame, newCode, outdated, TOKEN, PROTOCOL };
 })();

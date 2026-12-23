@@ -12,7 +12,9 @@
 #              checkout is packaged first (browser/package.sh, with the latest release's version).
 #   OUT_DIR    where keylo-<v>-browser-chrome-store.crx goes (default: the zip's folder).
 # Settings: CHROME (the browser to pack with: Chrome, Edge, Brave or Chromium; found if unset),
-#           KEYLO_CRX_KEY (the secret's name, default keylo/chrome-web-store-signing-key).
+#           KEYLO_CRX_KEY (the secret's name, default keylo/chrome-web-store-signing-key),
+#           CRX_KEY_FILE (for CI: sign with this key file instead, with OpenSSL; no Keylo, no browser.
+#           browser-stores.yml uses it, from the CWS_CRX_PRIVATE_KEY secret).
 set -euo pipefail
 key_name="${KEYLO_CRX_KEY:-keylo/chrome-web-store-signing-key}"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -49,6 +51,39 @@ if "key" in m:
 PY
 version="$("$py" -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$ext/manifest.json")"
 
+crx="$work/keylo-extension.crx"
+if [ -n "${CRX_KEY_FILE:-}" ]; then
+  # CI: build the CRX3 ourselves. The header holds the public key, the extension id derived from it,
+  # and an RSA SHA-256 signature over the signed data and the zip, which is the archive unchanged.
+  [ -f "$CRX_KEY_FILE" ] || { echo "sign-crx.sh: no key file '$CRX_KEY_FILE'" >&2; exit 1; }
+  echo "Signing keylo $version with the key in CRX_KEY_FILE..."
+  "$py" - "$zip" "$CRX_KEY_FILE" "$crx" "$work" <<'PY2'
+import hashlib, struct, subprocess, sys
+zip_path, key, out, work = sys.argv[1:5]
+archive = open(zip_path, "rb").read()
+spki = subprocess.run(["openssl", "pkey", "-in", key, "-pubout", "-outform", "DER"],
+                      check=True, capture_output=True).stdout
+
+def varint(n):
+    b = bytearray()
+    while True:
+        if n < 0x80:
+            b.append(n); return bytes(b)
+        b.append((n & 0x7F) | 0x80); n >>= 7
+
+def field(num, value):
+    return varint(num << 3 | 2) + varint(len(value)) + value
+
+signed = field(1, hashlib.sha256(spki).digest()[:16])  # SignedData.crx_id
+blob = b"CRX3 SignedData\x00" + struct.pack("<I", len(signed)) + signed + archive
+open(f"{work}/to-sign.bin", "wb").write(blob)
+signature = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key, f"{work}/to-sign.bin"],
+                           check=True, capture_output=True).stdout
+header = field(2, field(1, spki) + field(2, signature)) + field(10000, signed)
+with open(out, "wb") as f:
+    f.write(b"Cr24" + struct.pack("<II", 3, len(header)) + header + archive)
+PY2
+else
 browser="${CHROME:-}"
 if [ -z "$browser" ]; then
   for b in \
@@ -73,11 +108,11 @@ echo "Signing keylo $version with $key_name (Keylo asks you to approve)..."
 keylo run --file CRX_KEY="$key_name" -- "$BASH" -c \
   'exec "$0" --user-data-dir="$1" --no-first-run --no-default-browser-check --pack-extension="$2" --pack-extension-key="$CRX_KEY"' \
   "$browser" "$(native "$work/profile")" "$(native "$ext")" 2>/dev/null || true
-crx="$work/keylo-extension.crx"
 [ -f "$crx" ] || { echo "sign-crx.sh: Chrome didn't make the CRX (was the approval denied?)" >&2; exit 1; }
 if [ -f "$work/keylo-extension.pem" ]; then
   echo "sign-crx.sh: Chrome made a new key instead of using Keylo's; not using this file" >&2
   exit 1
+fi
 fi
 
 # Check the file: a CRX3, signed by exactly the key whose public half is in this repo, with a

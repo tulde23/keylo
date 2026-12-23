@@ -103,8 +103,11 @@ deletes it when the packer exits. The script checks the result is signed by that
 signature that verifies, and prints where `keylo-<v>-browser-chrome-store.crx` is. Without a zip it
 packages this checkout first.
 
-The key never goes into GitHub, so `browser-stores.yml` can't upload to Chrome any more (its zip
-would be refused). Chrome uploads are by hand; Edge and Firefox are unaffected.
+Releases are signed in GitHub too: the same key is the `CWS_CRX_PRIVATE_KEY` secret in the
+**release** environment, where the app's own update-signing key already lives. `browser-stores.yml`
+writes it to a private file, signs with `CRX_KEY_FILE=… sign-crx.sh` (OpenSSL, no browser), runs the
+same check, uploads the `.crx`, and deletes the key file. A stolen Google account or API token alone
+still can't publish a version; that takes the release environment's secrets as well.
 
 ## Microsoft Edge Add-ons
 
@@ -161,15 +164,17 @@ would be refused). Chrome uploads are by hand; Edge and Firefox are unaffected.
    (or a `keylo.dev/download/` redirect in `site/public/_redirects`), and in
    `site/src/content/docs/docs/browser-extension.md` and `install.md` replace "coming soon" with
    the store links.
-2. **Updates to the Chrome Web Store and Edge.** By hand: upload the new
-   `keylo-<v>-browser-chrome-store.zip` in each dashboard and submit. Or set up
-   `.github/workflows/browser-stores.yml` (Actions → browser-stores → Run workflow), which needs:
-   - Chrome: an OAuth client in Google Cloud with the Chrome Web Store API turned on, and a refresh
-     token for the `https://www.googleapis.com/auth/chromewebstore` scope. Secrets
-     `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN`, `CWS_PUBLISHER_ID`; variable
-     `CWS_ITEM_ID` (the store id).
+2. **Updates to the Chrome Web Store and Edge.** Automatic: release.yml runs
+   `.github/workflows/browser-stores.yml` after each release whose `browser/extension/` changed,
+   and it submits the new version to both stores for review. Run it by hand (Actions →
+   browser-stores → Run workflow) to resend a release. It needs, in the **release** environment:
+   - Chrome: secret `CWS_CRX_PRIVATE_KEY` (the signing key above); an OAuth client in Google Cloud
+     with the Chrome Web Store API turned on, and a refresh token for the
+     `https://www.googleapis.com/auth/chromewebstore` scope: secrets `CWS_CLIENT_ID`,
+     `CWS_CLIENT_SECRET`, `CWS_REFRESH_TOKEN`, `CWS_PUBLISHER_ID`; variable `CWS_ITEM_ID` (the
+     store id).
    - Edge: Partner Center → Microsoft Edge → **Publish API** → create API credentials. Secrets
      `EDGE_CLIENT_ID`, `EDGE_API_KEY`; variable `EDGE_PRODUCT_ID` (the product id shown there).
-   Put the secrets in the **release** environment.
+   A store with something missing is skipped with a notice.
 3. Only upload a version once its manifest changes were released: the zip's version is the
    release's version, and each store refuses a version it already has.

@@ -66,6 +66,7 @@ const keyloView = (() => {
           const e = new Error((reply && reply.error) || "Keylo didn't answer.");
           for (const k of ["locked", "unlinked", "notRunning", "unreachable", "flagged", "needsConsent", "refused", "frameCheck", "noSite", "expired"]) e[k] = !!(reply && reply[k]);
           if (reply && typeof reply.verifier === "string") e.verifier = reply.verifier;
+          e.outdated = (reply && reply.outdated) || null;
           return reject(e);
         }
         resolve(reply);
@@ -154,9 +155,21 @@ const keyloView = (() => {
     }
   }
 
+  // When the app and this extension no longer fully understand each other (keylo.outdated): which
+  // one to update, and how.
+  const OUTDATED = {
+    extension: ["Update the Keylo extension", "It's older than your Keylo app, so some things may not work. Your browser updates it on its own; to update now, choose Update on your browser's extensions page."],
+    app: ["Update the Keylo app", "It's older than this extension, so some things may not work. Open Keylo to install its update."],
+  };
+
   function banner() {
     const w = page && page.warning;
-    $("banner").hidden = !w;
+    const old = !w && page && OUTDATED[page.outdated];
+    $("banner").hidden = !w && !old;
+    if (old) {
+      $("banner").replaceChildren(icon("alert"), el("div", {}, el("strong", { textContent: old[0] }), el("div", { textContent: old[1] })));
+      return;
+    }
     if (!w) return;
     const extra = w.consentable
       ? "Keylo won't fill or copy here unless you approve it in Keylo, with your identity check."
@@ -980,6 +993,7 @@ const keyloView = (() => {
         const { keyloLinking } = await chrome.storage.local.get("keyloLinking");
         return showLink(keyloLinking);
       }
+      if (e.outdated) page = { outdated: e.outdated }; // the likely reason: say which side to update
       showError(e.message);
     }
   }
