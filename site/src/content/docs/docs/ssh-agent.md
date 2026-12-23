@@ -140,11 +140,17 @@ How long your answer lasts follows your [security profile](/docs/security-profil
 | Profile | An approval lasts |
 |---|---|
 | Relaxed | Until Keylo locks |
-| Balanced and Careful | Your session length (Settings, then Security profile, then Fine-tune) |
+| Balanced and Careful | Your session length (Settings, then Security profile, then Fine-tune), or until Keylo locks with **Remember approvals until Keylo locks** on |
 | Paranoid | One signature: Keylo asks every time |
 
-An approval covers one program and one key. Another key, or another program, asks again. Locking
-Keylo ends every approval.
+To be asked less often, turn on **Remember approvals until Keylo locks** in Keylo's SSH agent
+settings. Paranoid still asks every time.
+
+An approval covers one program and one key. Another key, or another program, asks again. There's
+one exception: when you allow a key to sign in to a server, any program using that key to sign in
+to the same server goes through too, for as long as the approval lasts. That only applies to a
+server the agent checked by its host key, not to signing a commit or a file. Locking Keylo ends
+every approval.
 
 When a program needs your answer, Keylo's window comes to the front, even when it's minimized or
 behind the program, and the Windows Hello or Touch ID prompt opens on top of it. That way you always

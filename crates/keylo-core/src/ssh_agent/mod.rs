@@ -57,6 +57,9 @@ pub struct SshAgentConfig {
     /// Your choice per key (by its name); a key not here gets [`Offer::default_for`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub offer: BTreeMap<String, Offer>,
+    /// Approvals last until Keylo locks, whatever the session length (not with Paranoid).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remember_until_lock: bool,
 }
 
 impl SshAgentConfig {
@@ -432,41 +435,56 @@ pub enum Remember {
 
 impl Remember {
     /// What a security profile level means for SSH approvals. `session_minutes` is the session
-    /// length setting.
-    pub fn for_level(level: &str, session_minutes: i64) -> Remember {
+    /// length setting; `until_lock`, the SSH agent's "until Keylo locks" setting (not for Paranoid).
+    pub fn for_level(level: &str, session_minutes: i64, until_lock: bool) -> Remember {
         match level {
-            "relaxed" => Remember::UntilLock,
             "paranoid" => Remember::Never,
+            "relaxed" => Remember::UntilLock,
+            _ if until_lock => Remember::UntilLock,
             _ => Remember::For(Duration::from_secs(session_minutes.max(1) as u64 * 60)),
         }
     }
+
+    fn still(self, at: Instant, now: Instant) -> bool {
+        match self {
+            Remember::Never => false,
+            Remember::UntilLock => true,
+            Remember::For(d) => now.duration_since(at) < d,
+        }
+    }
 }
 
-/// Approvals given: (program path, key name) → when. Kept in memory only; [`Approvals::clear`] on
-/// lock.
+/// Approvals given, kept in memory only and [`Approvals::clear`]ed on lock:
+/// - (program path, key name) → when: that program may use that key;
+/// - (key name, server) → when: any program may use that key to sign in to that server, once you
+///   allowed one to. Only for a server the agent verified by its host key (a sign-in), never for
+///   signing a commit or a file.
 #[derive(Default)]
 pub struct Approvals {
     given: HashMap<(String, String), Instant>,
+    servers: HashMap<(String, String), Instant>,
 }
 
 impl Approvals {
-    /// Whether `program` may sign with `key` without asking.
-    pub fn allowed(&self, program: &str, key: &str, remember: Remember, now: Instant) -> bool {
-        let Some(at) = self.given.get(&(program.to_string(), key.to_string())) else { return false };
-        match remember {
-            Remember::Never => false,
-            Remember::UntilLock => true,
-            Remember::For(d) => now.duration_since(*at) < d,
-        }
+    /// Whether `program` may sign with `key` without asking; `server`, the verified server it signs
+    /// in to, if any.
+    pub fn allowed(&self, program: &str, key: &str, server: Option<&str>, remember: Remember, now: Instant) -> bool {
+        let by_program = self.given.get(&(program.to_string(), key.to_string())).is_some_and(|at| remember.still(*at, now));
+        let by_server = server.and_then(|s| self.servers.get(&(key.to_string(), s.to_string()))).is_some_and(|at| remember.still(*at, now));
+        by_program || by_server
     }
 
-    pub fn approve(&mut self, program: &str, key: &str, now: Instant) {
+    pub fn approve(&mut self, program: &str, key: &str, server: Option<&str>, now: Instant) {
         self.given.insert((program.to_string(), key.to_string()), now);
+        if let Some(s) = server {
+            self.servers.insert((key.to_string(), s.to_string()), now);
+        }
     }
 
     /// Keylo locked: every approval ends.
     pub fn clear(&mut self) {
         self.given.clear();
+        self.servers.clear();
     }
 }
 
@@ -683,17 +701,34 @@ mod tests {
     fn approvals_follow_the_profile_and_end_on_lock() {
         let t0 = Instant::now();
         let mut a = Approvals::default();
-        let session = Remember::for_level("balanced", 15);
-        assert!(!a.allowed("/usr/bin/git", "gh", session, t0));
-        a.approve("/usr/bin/git", "gh", t0);
-        assert!(a.allowed("/usr/bin/git", "gh", session, t0 + Duration::from_secs(60)));
-        assert!(!a.allowed("/usr/bin/git", "gh", session, t0 + Duration::from_secs(16 * 60)), "the session ended");
-        assert!(!a.allowed("/usr/bin/git", "other", session, t0), "per key");
-        assert!(!a.allowed("/usr/bin/ssh", "gh", session, t0), "per program");
-        assert!(a.allowed("/usr/bin/git", "gh", Remember::for_level("relaxed", 15), t0 + Duration::from_secs(86_400)));
-        assert!(!a.allowed("/usr/bin/git", "gh", Remember::for_level("paranoid", 15), t0));
+        let session = Remember::for_level("balanced", 15, false);
+        assert!(!a.allowed("/usr/bin/git", "gh", None, session, t0));
+        a.approve("/usr/bin/git", "gh", None, t0);
+        assert!(a.allowed("/usr/bin/git", "gh", None, session, t0 + Duration::from_secs(60)));
+        assert!(!a.allowed("/usr/bin/git", "gh", None, session, t0 + Duration::from_secs(16 * 60)), "the session ended");
+        assert!(!a.allowed("/usr/bin/git", "other", None, session, t0), "per key");
+        assert!(!a.allowed("/usr/bin/ssh", "gh", None, session, t0), "per program");
+        assert!(a.allowed("/usr/bin/git", "gh", None, Remember::for_level("relaxed", 15, false), t0 + Duration::from_secs(86_400)));
+        assert!(!a.allowed("/usr/bin/git", "gh", None, Remember::for_level("paranoid", 15, true), t0), "Paranoid asks every time, whatever the setting");
+        // "Until Keylo locks" outlasts the session.
+        assert!(a.allowed("/usr/bin/git", "gh", None, Remember::for_level("balanced", 15, true), t0 + Duration::from_secs(16 * 60)));
         a.clear();
-        assert!(!a.allowed("/usr/bin/git", "gh", Remember::UntilLock, t0));
+        assert!(!a.allowed("/usr/bin/git", "gh", None, Remember::UntilLock, t0));
+    }
+
+    #[test]
+    fn a_sign_in_approval_covers_that_server_for_any_program() {
+        let t0 = Instant::now();
+        let mut a = Approvals::default();
+        let session = Remember::for_level("balanced", 15, false);
+        a.approve("/usr/bin/git", "gh", Some("github.com"), t0);
+        assert!(a.allowed("/Applications/VS Code", "gh", Some("github.com"), session, t0), "same key, same server");
+        assert!(!a.allowed("/Applications/VS Code", "gh", Some("gitlab.com"), session, t0), "another server");
+        assert!(!a.allowed("/Applications/VS Code", "gh", None, session, t0), "a signature that isn't that sign-in");
+        assert!(!a.allowed("/Applications/VS Code", "other", Some("github.com"), session, t0), "another key");
+        assert!(!a.allowed("/Applications/VS Code", "gh", Some("github.com"), session, t0 + Duration::from_secs(16 * 60)), "the session ended");
+        a.clear();
+        assert!(!a.allowed("/usr/bin/git", "gh", Some("github.com"), Remember::UntilLock, t0));
     }
 
     #[test]

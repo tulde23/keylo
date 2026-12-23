@@ -287,6 +287,7 @@ fn main() {
             ssh_agent::ssh_agent_wsl,
             ssh_agent::ssh_agent_set_enabled,
             ssh_agent::ssh_agent_set_offer,
+            ssh_agent::ssh_agent_set_remember_until_lock,
             ssh_agent::ssh_agent_fill_public_keys,
             ssh_agent::ssh_agent_setup_ssh_config,
             ssh_agent::ssh_agent_fix_service,

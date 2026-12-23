@@ -998,7 +998,16 @@ const keyloView = (() => {
       remove.setAttribute("aria-label", `Remove ${site}`);
       sites.append(el("div", { className: "setrow" }, el("span", { className: "tx", textContent: site }), remove));
     }
-    main(el("div", { className: "lbl", textContent: "Sites Keylo won't offer to save on" }), sites,
+    const { keyloOpenOnFocus: onFocus = true } = await chrome.storage.local.get("keyloOpenOnFocus");
+    const toggle = el("input", { type: "checkbox", checked: onFocus !== false });
+    toggle.onchange = (e) => {
+      if (!e.isTrusted) return;
+      chrome.storage.local.set({ keyloOpenOnFocus: toggle.checked });
+    };
+    const openRow = el("label", { className: "setrow check" }, toggle,
+      el("span", { textContent: "Show my logins when I click in a sign-in field" }));
+    main(el("div", { className: "lbl", textContent: "Popover" }), openRow,
+      el("div", { className: "lbl", textContent: "Sites Keylo won't offer to save on" }), sites,
       el("div", { className: "lbl", textContent: "Help" }),
       el("div", { className: "actions pad" }, button("Send feedback", () => send("feedback").catch((err) => say(err.message, true)), "btn2 wide")));
   }

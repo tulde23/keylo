@@ -174,6 +174,14 @@ The mark stays out of the site's way. It moves aside for the site's own buttons 
 A field too small to hold it gets the mark just outside, while you're in the field. On a site with
 no saved login, the mark shows faintly while you're in the field, so you can still search.
 
+You don't have to click the mark. When you click or tab into an empty sign-in field on a site where you
+have a saved login, the popover opens by itself. It just lists your logins. Nothing is filled, and
+no Windows Hello or Touch ID prompt appears until you choose one. If Keylo is locked, it opens with
+**Unlock**, which asks only when you click it. Start typing or press `Esc`, and it closes until you
+leave the field. It doesn't open when the site moves the cursor into a field on its own, or on a
+page Keylo flagged as a lookalike. To open it only from the mark, click the Keylo button in the
+toolbar, choose **⋯**, and turn off **Show my logins when I click in a sign-in field**.
+
 - **The site, checked.** The green pill at the top names the site Keylo checked. Only logins saved
   for that site are listed, so a lookalike page shows none.
 - **Best match first.** The login you used last on this site is at the top and highlighted. A
