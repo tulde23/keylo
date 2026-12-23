@@ -3514,9 +3514,10 @@ button.tag-chip-label:hover { text-decoration: underline; }
 .ssh-key-name { font-weight: 600; text-align: left; overflow-wrap: anywhere; }
 
 /* Screen transitions (transition.ts): the screen, or a section's pane, fades out quickly and the new
-   one fades in rising a few pixels. The top bar and side lists stay put; nothing moves with reduced motion. */
-.main { view-transition-name: screen; }
-.settings-content, .security-view > .page { view-transition-name: pane; }
+   one fades in rising a few pixels. The top bar and side lists stay put; nothing moves with reduced motion.
+   The names apply only during a transition: macOS 26's WebKit places fixed overlays in a named element (#319). */
+.screen-transition .main { view-transition-name: screen; }
+.screen-transition .settings-content, .screen-transition .security-view > .page { view-transition-name: pane; }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 ::view-transition-group(screen), ::view-transition-group(pane) { animation-duration: 200ms; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
 ::view-transition-old(screen), ::view-transition-old(pane) { animation: screen-out 90ms ease-in both; }
