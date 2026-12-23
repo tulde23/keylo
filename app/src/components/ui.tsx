@@ -208,7 +208,8 @@ export function Modal({ title, icon: Icon, danger = false, onClose, children, fo
  * opened it (the Import menu's, the Settings tab's…). With `stayOpen`, a click outside doesn't close
  * it (for a panel you work in a while, such as picking from a vault): Esc and its close button do.
  * With `busy`, it can't be closed at all (no close button, Esc does nothing): while work runs that
- * only its own Stop should end.
+ * only its own Stop should end. It's drawn at the top of the page, as Modal is, so the window is
+ * always what it covers, whatever area opened it (#319).
  */
 export function Drawer({ title, icon: Icon, onClose, children, footer, dirty = false, stayOpen = false, busy = false }: {
   title: string; icon: LucideIcon; onClose: () => void; children: ReactNode; footer: ReactNode; dirty?: boolean; stayOpen?: boolean; busy?: boolean;
@@ -226,7 +227,7 @@ export function Drawer({ title, icon: Icon, onClose, children, footer, dirty = f
     panel.current?.querySelector<HTMLElement>("input, textarea, select")?.focus();
   }, []);
 
-  return (
+  return createPortal(
     <div className="drawer-backdrop" onMouseDown={(e) => !stayOpen && !busy && e.target === e.currentTarget && requestClose()}>
       <aside ref={panel} tabIndex={-1} className="drawer" role="dialog" aria-modal="true" aria-label={title} onKeyDown={onKeyDown}>
         <header className="drawer-header">
@@ -244,7 +245,8 @@ export function Drawer({ title, icon: Icon, onClose, children, footer, dirty = f
           ) : footer}
         </footer>
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
