@@ -188,6 +188,13 @@ mod imp {
         if !same_file(&image_of(pid)?, expected) {
             return None; // not the Keylo app: send it nothing
         }
+        // The request may need a Windows Hello prompt, which only opens in front when the app may
+        // take the foreground. Windows gives that right to the app you're using and to programs it
+        // just started, like this one (the browser's helper, or `keylo` from your terminal), but
+        // not to the Keylo app in the background: there the prompt waited, hidden, until you clicked
+        // Keylo's window. Pass ours on to the app just checked, and to no other process. Without the
+        // right this does nothing.
+        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid) };
         pipe.write_all(format!("{line}\n").as_bytes()).ok()?;
         pipe.flush().ok()?;
         read_line(&pipe)
