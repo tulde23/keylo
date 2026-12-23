@@ -20,7 +20,7 @@ sed "s/__VERSION__/$version/g" "$here/Info.plist" > "$appex/Contents/Info.plist"
 
 # An app extension's entry point is NSExtensionMain, which loads the principal class (Info.plist).
 swiftc -O -module-name KeyloSafari -parse-as-library -application-extension \
-  "$here/SafariWebExtensionHandler.swift" -o "$appex/Contents/MacOS/KeyloSafari" \
+  "$here/SafariWebExtensionHandler.swift" "$here/../KeyloLink.swift" -o "$appex/Contents/MacOS/KeyloSafari" \
   -framework SafariServices -framework AppKit -framework Security \
   -Xlinker -e -Xlinker _NSExtensionMain
 

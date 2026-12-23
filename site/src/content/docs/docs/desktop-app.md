@@ -361,6 +361,29 @@ Settings' sections are grouped under **You**, **Data**, **Connections** and **He
 Changing when Keylo checks it's you always asks for your identity check first, even if it's set to
 never ask.
 
+## AutoFill on the Mac
+
+On a Mac, Keylo can fill your logins in any app's sign-in form, not just in a browser with the
+Keylo extension. It works in Safari's own fields and in apps that sign in to a website.
+
+**Turn it on.** Open System Settings, choose **General**, then **AutoFill & Passwords**, and turn on
+**Keylo**. Keylo needs to be running.
+
+**Fill a login.** Click in a username or password field. In the AutoFill menu that appears, choose
+**Keylo**, or **Passwords…** and then Keylo. Keylo's sheet lists only the logins saved for that site.
+Choose one, confirm with Touch ID, and macOS fills the username and password.
+
+- If Keylo is locked, the sheet says so. **Unlock with Touch ID** unlocks it.
+- Keylo doesn't fill a site it flags as a lookalike here. Use the browser extension, which asks you
+  first.
+- Some apps don't say which website their sign-in is for. Keylo can't tell which login fits there,
+  so copy it from the Keylo app instead.
+- Each fill is listed in Activity as **filled by macOS AutoFill**.
+
+Keylo doesn't add your logins to the Mac's own AutoFill suggestions, so its logins don't appear in
+the menu until you choose Keylo. Passkeys still come from the
+[browser extension](/docs/browser-extension/).
+
 ## Keyboard
 
 - **Ctrl+N** (**⌘N**): new secret.

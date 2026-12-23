@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Keylo.entitlements, plus the AutoFill provider: used only when the release embeds the
+	     provisioning profiles that grant it (packaging/macos/autofill/build.sh). System Settings
+	     lists an AutoFill provider only when the app holding it has this too. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>8R4JRSZ8KB.io.github.tulde23.keylo</string>
+	</array>
+	<key>com.apple.developer.authentication-services.autofill-credential-provider</key>
+	<true/>
+	<key>com.apple.application-identifier</key>
+	<string>8R4JRSZ8KB.io.github.tulde23.keylo</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>8R4JRSZ8KB</string>
+</dict>
+</plist>
