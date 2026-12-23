@@ -33,6 +33,7 @@
 #   *.sig, latest.json               update signatures and the update manifest
 #   keylo-<v>-sbom-*.cdx.json        CycloneDX SBOMs: the app's and the keylo command's Rust crates
 #                                    (cargo-cyclonedx), and the app's npm packages (npm sbom)
+#   keylo-<v>-build-<platform>.txt   what built each platform's files: the runner image, Rust, Node
 #   SHA256SUMS.txt                   a SHA-256 checksum for every file above
 #   Keylo-<platform>.<ext>          the same files under names without the version, so that
 #                                    github.com/…/releases/latest/download/<name> always gets the newest
@@ -46,6 +47,11 @@
 #   APPLE_API_KEY               an App Store Connect API key (the .p8 file's text), for notarizing
 #   APPLE_API_KEY_ID            its key id
 #   APPLE_API_ISSUER            its issuer id
+#
+# Mac AutoFill secrets (optional: without them the release has no Mac AutoFill, with a notice):
+#   APPLE_PROFILE_APP           Keylo.app's Developer ID provisioning profile, base64: app id
+#                               io.github.tulde23.keylo with the AutoFill Credential Provider capability
+#   APPLE_PROFILE_AUTOFILL      the same for the app extension, app id io.github.tulde23.keylo.autofill
 #
 # Homebrew secret (optional: without it the release still publishes, with a warning, and the tap
 # keeps the previous version):
@@ -172,10 +178,24 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: cd app && npx tauri signer sign "$GITHUB_WORKSPACE/out/keylo-$VERSION-windows-x64.zip"
 
+      # What built it (for rebuilding it yourself: keylo.dev/docs/security/verify-a-release).
+      - name: Build info
+        run: |
+          mkdir -p out
+          {
+            echo "commit: $GITHUB_SHA"
+            echo "version: $VERSION"
+            echo "runner: $ImageOS $ImageVersion ($RUNNER_ARCH)"
+            rustc -vV
+            cargo -V
+            echo "node: $(node -v), npm $(npm -v)"
+          } > "out/keylo-$VERSION-build-windows-x64.txt"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-x64
           path: |
+            out/*.txt
             out/*.zip
             out/*.sig
             out/*-setup.exe
@@ -249,10 +269,25 @@ jobs:
       - name: Packages install and start
         run: bash tests/linux-packages.sh out
 
+      # What built it (for rebuilding it yourself: keylo.dev/docs/security/verify-a-release).
+      - name: Build info
+        run: |
+          mkdir -p out
+          {
+            echo "commit: $GITHUB_SHA"
+            echo "version: $VERSION"
+            echo "runner: $ImageOS $ImageVersion ($RUNNER_ARCH)"
+            rustc -vV
+            cargo -V
+            echo "node: $(node -v), npm $(npm -v)"
+            echo "glibc: $(ldd --version | head -1)"
+          } > "out/keylo-$VERSION-build-linux-${{ matrix.arch }}.txt"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-${{ matrix.arch }}
           path: |
+            out/*.txt
             out/*.tar.gz
             out/*.deb
             out/*.rpm
@@ -291,6 +326,8 @@ jobs:
             -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker packaging/macos/keylo-mac-Info.plist
           # Safari's Keylo extension, inside its app extension (signed below).
           bash packaging/macos/safari/build.sh target/release "$VERSION"
+          # The Mac's AutoFill provider (added to Keylo.app below only with its provisioning profiles).
+          bash packaging/macos/autofill/build.sh target/release "$VERSION"
 
       - name: Keychain checks (a throwaway keychain)
         run: bash tests/macos-ci.sh target/release/keylo
@@ -335,6 +372,39 @@ jobs:
           echo "SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
           echo "SIGN_KEYCHAIN=$kc" >> "$GITHUB_ENV"
 
+      # The Mac's password AutoFill (packaging/macos/autofill): its entitlement is restricted, so
+      # Keylo.app and the app extension each need a Developer ID provisioning profile that grants it.
+      # Without both secrets the release leaves AutoFill out, as before. Each must be for team
+      # 8R4JRSZ8KB, cover all devices (Developer ID), and grant the AutoFill provider to its app id.
+      - name: AutoFill provisioning profiles
+        env:
+          APPLE_PROFILE_APP: ${{ secrets.APPLE_PROFILE_APP }}
+          APPLE_PROFILE_AUTOFILL: ${{ secrets.APPLE_PROFILE_AUTOFILL }}
+        run: |
+          if [ -z "$APPLE_PROFILE_APP" ] || [ -z "$APPLE_PROFILE_AUTOFILL" ]; then
+            echo "::notice::No AutoFill provisioning profiles (APPLE_PROFILE_APP, APPLE_PROFILE_AUTOFILL): this release has no Mac AutoFill."
+            exit 0
+          fi
+          check() { # profile, app id
+            local plist="$RUNNER_TEMP/profile.plist"
+            security cms -D -i "$1" > "$plist"
+            [ "$(/usr/libexec/PlistBuddy -c 'Print :TeamIdentifier:0' "$plist")" = 8R4JRSZ8KB ] \
+              && [ "$(/usr/libexec/PlistBuddy -c 'Print :ProvisionsAllDevices' "$plist")" = true ] \
+              && [ "$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.application-identifier' "$plist")" = "8R4JRSZ8KB.$2" ] \
+              && [ "$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.authentication-services.autofill-credential-provider' "$plist")" = true ] \
+              || { echo "::error::The provisioning profile for $2 isn't a Developer ID profile for team 8R4JRSZ8KB granting the AutoFill provider"; exit 1; }
+          }
+          printf '%s' "$APPLE_PROFILE_APP" | base64 --decode > "$RUNNER_TEMP/app.provisionprofile"
+          printf '%s' "$APPLE_PROFILE_AUTOFILL" | base64 --decode > "$RUNNER_TEMP/autofill.provisionprofile"
+          check "$RUNNER_TEMP/app.provisionprofile" io.github.tulde23.keylo
+          check "$RUNNER_TEMP/autofill.provisionprofile" io.github.tulde23.keylo.autofill
+          app=target/release/bundle/macos/Keylo.app
+          cp "$RUNNER_TEMP/app.provisionprofile" "$app/Contents/embedded.provisionprofile"
+          ditto target/release/KeyloAutoFill.appex "$app/Contents/PlugIns/KeyloAutoFill.appex"
+          cp "$RUNNER_TEMP/autofill.provisionprofile" "$app/Contents/PlugIns/KeyloAutoFill.appex/Contents/embedded.provisionprofile"
+          echo "AUTOFILL=true" >> "$GITHUB_ENV"
+          echo "Mac AutoFill included"
+
       # Hardened runtime and a secure timestamp; the two helpers and Safari's app extension first, then
       # the bundle (which signs keylow, its main program). Keylo.app and the app extension share an
       # app group (packaging/macos/*.entitlements): Safari's requests reach the app through it. Fixed identifiers keep each program's identity, and with it the
@@ -355,7 +425,13 @@ jobs:
           sign --identifier io.github.tulde23.keylo.helper "$app/Contents/MacOS/keylo-mac"
           sign --identifier io.github.tulde23.keylo.safari --entitlements packaging/macos/safari/KeyloSafari.entitlements \
             "$app/Contents/PlugIns/KeyloSafari.appex"
-          sign --entitlements packaging/macos/Keylo.entitlements "$app"
+          if [ "${AUTOFILL:-}" = true ]; then
+            sign --identifier io.github.tulde23.keylo.autofill --entitlements packaging/macos/autofill/KeyloAutoFill.entitlements \
+              "$app/Contents/PlugIns/KeyloAutoFill.appex"
+            sign --entitlements packaging/macos/Keylo-autofill.entitlements "$app"
+          else
+            sign --entitlements packaging/macos/Keylo.entitlements "$app"
+          fi
           codesign --verify --strict --deep --verbose=2 "$app"
 
           key="$RUNNER_TEMP/notary.p8"
@@ -394,10 +470,26 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: cd app && npx tauri signer sign "$GITHUB_WORKSPACE/out/keylo-$VERSION-macos-arm64.app.tar.gz"
 
+      # What built it (for rebuilding it yourself: keylo.dev/docs/security/verify-a-release).
+      - name: Build info
+        run: |
+          mkdir -p out
+          {
+            echo "commit: $GITHUB_SHA"
+            echo "version: $VERSION"
+            echo "runner: $ImageOS $ImageVersion ($RUNNER_ARCH)"
+            rustc -vV
+            cargo -V
+            echo "node: $(node -v), npm $(npm -v)"
+            echo "macOS: $(sw_vers -productVersion)"
+            echo "Xcode: $(xcodebuild -version | head -1)"
+          } > "out/keylo-$VERSION-build-macos-arm64.txt"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-arm64
           path: |
+            out/*.txt
             out/*.zip
             out/*.tar.gz
             out/*.sig
@@ -590,6 +682,8 @@ jobs:
           - Where it was built: gh attestation verify <file> --repo tulde23/keylo checks the file's signed build provenance (this workflow, this commit).
           - What's inside: keylo-$version-sbom-app.cdx.json, keylo-$version-sbom-cli.cdx.json and keylo-$version-sbom-app-npm.cdx.json list every dependency (CycloneDX).
           - The Windows installer isn't code-signed yet; the macOS app is signed and notarized, and in-app updates are checked against Keylo's update key.
+
+          - Everything at once, or rebuild it from source: scripts/verify-release.sh $version (https://keylo.dev/docs/security/verify-a-release/).
 
           More: https://keylo.dev/docs/install/#verify-a-download. Built from $GITHUB_SHA.
           DOWNLOAD

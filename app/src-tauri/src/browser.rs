@@ -442,10 +442,18 @@ pub fn answer_safari(json: &str, client: u32) -> String {
     // process id.
     let _who = keylo_core::access::on_behalf_of_process(client);
     #[cfg(target_os = "macos")]
-    let ours = keylo_platform::desktop_link::safari::client_is_extension(client);
+    let (ours, autofill) = {
+        use keylo_platform::desktop_link::safari;
+        (safari::client_is_extension(client), safari::client_is_autofill(client))
+    };
     #[cfg(not(target_os = "macos"))]
-    let ours = { let _ = client; false };
-    let reply = if !ours {
+    let (ours, autofill) = { let _ = client; (false, false) };
+    let reply = if autofill {
+        match serde_json::from_str::<Value>(json) {
+            Ok(request) => autofill::answer(&request),
+            Err(_) => no("Keylo didn't understand that request."),
+        }
+    } else if !ours {
         no("Keylo answers Safari only through its own app extension.")
     } else {
         match serde_json::from_str::<Value>(json) {
@@ -1010,6 +1018,147 @@ fn consent(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Val
                 asks.remove(pos);
                 return json!({ "ok": true, "needed": true, "consent": consent });
             }
+        }
+    }
+}
+
+/// The Mac's own password AutoFill (packaging/macos/autofill): an app extension inside Keylo.app that
+/// macOS shows when you're in a sign-in field in Safari or another app. macOS tells it which site or
+/// app's website the field is for (a "service identifier"), never the page itself, so:
+/// - it lists only the logins saved for that site, as the browser extension does; a site Keylo flags
+///   as a lookalike gets none (fill there from the browser extension, which can ask you first);
+/// - filling one asks for the identity check, as every fill does, and is recorded in Activity;
+/// - it answers nothing until Keylo is unlocked, and "unlock" asks you in Keylo's window.
+///
+/// Requests come only from the app extension inside this app's bundle (`answer_safari` checks).
+mod autofill {
+    use super::*;
+
+    /// The pages macOS named: a URL as it is, a bare domain as its https page.
+    fn pages(request: &Value) -> Vec<String> {
+        let services = request.get("services").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        services
+            .iter()
+            .take(20)
+            .filter_map(|s| {
+                let id = s.get("id")?.as_str()?.trim();
+                if id.is_empty() || id.len() > 2048 {
+                    return None;
+                }
+                Some(if s.get("kind").and_then(Value::as_str) == Some("url") || id.contains("://") { id.to_string() } else { format!("https://{id}/") })
+            })
+            .filter(|p| sites::fillable_page(p))
+            .collect()
+    }
+
+    /// Where `e` fits: the first of `pages` it's saved for (or shares its sign-in with), and its site.
+    fn fits(e: &LoginEntry, pages: &[String]) -> Option<(String, bool)> {
+        pages.iter().find_map(|p| {
+            fitting(&e.urls, p, false)
+                .map(|a| (a, false))
+                .or_else(|| related_fitting(&e.urls, p).map(|a| (a, true)))
+        })
+    }
+
+    /// A login that fits, the site it fits, and whether that's a site sharing its sign-in.
+    type Fit = (LoginEntry, String, bool);
+
+    /// The logins for these pages, with none on a page Keylo flags (a lookalike).
+    fn found(pages: &[String]) -> Result<(Vec<Fit>, bool), Value> {
+        let all = candidates().map_err(|e| no(&e.to_string()))?;
+        if pages.iter().any(|p| warning_for(p, &[], &all).is_some()) {
+            return Ok((Vec::new(), true));
+        }
+        let mut out: Vec<Fit> = all
+            .into_iter()
+            .filter_map(|e| {
+                let (address, related) = fits(&e, pages)?;
+                let site = sites::parse(&address).map(|a| a.host).unwrap_or(address);
+                Some((e, site, related))
+            })
+            .collect();
+        out.sort_by_key(|(e, _, related)| (*related, e.info.name.rsplit('/').next().unwrap_or("").to_lowercase()));
+        Ok((out, false))
+    }
+
+    pub fn answer(request: &Value) -> Value {
+        let Some(app) = APP.get() else { return no("Keylo is starting. Try again in a moment.") };
+        let kind = request.get("type").and_then(Value::as_str).unwrap_or("");
+        match kind {
+            "hello" => json!({ "ok": true, "version": keylo_core::version::VERSION }),
+            "open" => json!({ "ok": true }),
+            "autofill-unlock" => {
+                if !is_unlocked(app) {
+                    if let Err(e) = ensure(app, "Unlock Keylo for AutoFill", false) {
+                        return e;
+                    }
+                }
+                json!({ "ok": true, "unlocked": true })
+            }
+            "autofill-logins" | "autofill-fill" => {
+                if !is_unlocked(app) {
+                    return json!({ "ok": false, "locked": true, "error": "Keylo is locked.", "verifier": platform::current().verifier_name() });
+                }
+                let pages = pages(request);
+                if pages.is_empty() {
+                    return json!({ "ok": true, "logins": [], "noSite": true });
+                }
+                let (found, flagged) = match found(&pages) {
+                    Ok(f) => f,
+                    Err(e) => return e,
+                };
+                if kind == "autofill-logins" {
+                    let rows: Vec<Value> = found.iter().map(|(e, site, related)| {
+                        let mut row = e.row(Some(site));
+                        if *related {
+                            row["related"] = json!(true);
+                        }
+                        row
+                    }).collect();
+                    return json!({ "ok": true, "logins": rows, "flagged": flagged, "site": sites::site_of_url(&pages[0]) });
+                }
+                fill(app, request, &found)
+            }
+            other => no(&format!("Keylo doesn't know the request '{other}'.")),
+        }
+    }
+
+    fn fill(app: &AppHandle, request: &Value, found: &[Fit]) -> Value {
+        let Some(name) = request.get("name").and_then(Value::as_str) else { return no("Which login?") };
+        // Only a login saved for the site macOS named: the extension can't pick another.
+        let Some((entry, site, _)) = found.iter().find(|(e, _, _)| e.info.name == name) else {
+            return no(&format!("'{name}' isn't saved for this site, so Keylo won't fill it here."));
+        };
+        if let Err(e) = super::ensure(app, &format!("Keylo: fill '{name}' with AutoFill"), true) {
+            return e;
+        }
+        let fields = match crate::commands::read_fields(&entry.info.name, true, None) {
+            Ok(f) => f,
+            Err(e) => return no(&e),
+        };
+        let username = login_value(entry, &fields, FieldKind::Username).unwrap_or_default();
+        let Some(password) = login_value(entry, &fields, FieldKind::Password) else {
+            return no(&format!("'{name}' has no password to fill."));
+        };
+        let _ = keylo_core::access::audit("fill", std::slice::from_ref(&entry.info.name), None, "you (macOS AutoFill)");
+        let _ = Activity::default().record_use(&entry.info.name, &format!("filled by macOS AutoFill on {site}"));
+        json!({ "ok": true, "username": username, "password": password })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_domain_is_its_https_page_and_http_is_dropped() {
+            let r = json!({ "services": [
+                { "kind": "domain", "id": "github.com" },
+                { "kind": "url", "id": "https://accounts.example.com/login" },
+                { "kind": "url", "id": "http://insecure.example.com/" },
+                { "kind": "domain", "id": "" }
+            ] });
+            assert_eq!(pages(&r), vec!["https://github.com/".to_string(), "https://accounts.example.com/login".to_string()]);
+            assert!(pages(&json!({})).is_empty());
         }
     }
 }

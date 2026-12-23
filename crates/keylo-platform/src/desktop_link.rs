@@ -111,17 +111,27 @@ pub mod safari {
         Some(PathBuf::from(home).join("Library/Group Containers").join(APP_GROUP).join("keylo.sock"))
     }
 
-    /// The app extension inside this app's bundle (this program is Keylo.app/Contents/MacOS/keylow).
-    fn extension_program() -> Option<PathBuf> {
+    /// An app extension inside this app's bundle (this program is Keylo.app/Contents/MacOS/keylow).
+    fn extension_program(name: &str) -> Option<PathBuf> {
         let me = std::env::current_exe().ok()?;
         let contents = me.parent()?.parent()?;
-        Some(contents.join("PlugIns/KeyloSafari.appex/Contents/MacOS/KeyloSafari"))
+        Some(contents.join(format!("PlugIns/{name}.appex/Contents/MacOS/{name}")))
     }
 
-    /// Whether process `pid` is the app extension inside this app's bundle.
-    pub fn client_is_extension(pid: u32) -> bool {
-        let Some(expected) = extension_program() else { return false };
+    fn client_is(pid: u32, name: &str) -> bool {
+        let Some(expected) = extension_program(name) else { return false };
         pid != 0 && imp::image_of(pid).is_some_and(|image| same_file(&image, &expected))
+    }
+
+    /// Whether process `pid` is Safari's app extension inside this app's bundle.
+    pub fn client_is_extension(pid: u32) -> bool {
+        client_is(pid, "KeyloSafari")
+    }
+
+    /// Whether process `pid` is the AutoFill app extension inside this app's bundle (the Mac's
+    /// password AutoFill: packaging/macos/autofill). It shares Safari's socket.
+    pub fn client_is_autofill(pid: u32) -> bool {
+        client_is(pid, "KeyloAutoFill")
     }
 
     /// Serves Safari's requests until the process ends. Only for Keylo's usual data folder: the app

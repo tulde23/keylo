@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- AutoFill runs only sandboxed app extensions. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- Keylo's app group: its container holds the socket to the Keylo app. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>8R4JRSZ8KB.io.github.tulde23.keylo</string>
+	</array>
+	<!-- Lets macOS offer it as a password AutoFill provider. Restricted: the app extension must embed a
+	     provisioning profile that grants it (see build.sh). -->
+	<key>com.apple.developer.authentication-services.autofill-credential-provider</key>
+	<true/>
+	<key>com.apple.application-identifier</key>
+	<string>8R4JRSZ8KB.io.github.tulde23.keylo.autofill</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>8R4JRSZ8KB</string>
+</dict>
+</plist>

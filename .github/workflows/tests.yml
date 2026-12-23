@@ -128,9 +128,11 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/recover"
           "$RUNNER_TEMP/recover/bin/python" -m pip install -q --require-hashes --only-binary :all: -r tools/keylo-recover/requirements.txt
           KEYLO_FRESH_BACKUP="$RUNNER_TEMP/fresh.keylo" "$RUNNER_TEMP/recover/bin/python" -m unittest discover -v -s tools/keylo-recover
-      - name: Safari's app extension builds
+      - name: The app extensions build (Safari, AutoFill)
         if: matrix.os == 'macos'
-        run: bash packaging/macos/safari/build.sh "${CARGO_TARGET_DIR:-target}/safari" 0.0.0 -
+        run: |
+          bash packaging/macos/safari/build.sh "${CARGO_TARGET_DIR:-target}/safari" 0.0.0 -
+          bash packaging/macos/autofill/build.sh "${CARGO_TARGET_DIR:-target}/safari" 0.0.0 -
 
   phone:
     needs: scope
