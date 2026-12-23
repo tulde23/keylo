@@ -188,6 +188,13 @@ mod imp {
         if !same_file(&image_of(pid)?, expected) {
             return None; // not the Keylo app: send it nothing
         }
+        // The request may need a Windows Hello prompt, which only opens in front when the app may
+        // take the foreground. Windows gives that right to the app you're using and to programs it
+        // just started, like this one (the browser's helper, or `keylo` from your terminal), but
+        // not to the Keylo app in the background: there the prompt waited, hidden, until you clicked
+        // Keylo's window. Pass ours on to the app just checked, and to no other process. Without the
+        // right this does nothing.
+        let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid) };
         pipe.write_all(format!("{line}\n").as_bytes()).ok()?;
         pipe.flush().ok()?;
         read_line(&pipe)
@@ -324,7 +331,11 @@ mod imp {
         if UnixStream::connect(&path).is_ok() {
             return Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, "another Keylo app is serving this data folder"));
         }
-        let _ = std::fs::remove_file(&path);
+        // Can't remove it (macOS refusing the folder): say so, rather than "address in use".
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
         let listener = UnixListener::bind(&path)?;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
         for stream in listener.incoming() {

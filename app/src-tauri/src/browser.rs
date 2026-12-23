@@ -42,6 +42,9 @@ fn keylo() -> PathBuf {
 /// here that don't have it yet, so the extension works as soon as it's added.
 pub fn start(app: AppHandle) {
     let _ = APP.set(app);
+    // Safari's Keylo extension, through the app extension inside Keylo.app.
+    #[cfg(target_os = "macos")]
+    serve_safari();
     std::thread::spawn(|| {
         let added = browser::register_installed(&keylo());
         if !added.is_empty() {
@@ -65,6 +68,57 @@ pub async fn browser_icon(id: String) -> Res<Option<crate::apps::IconDto>> {
 #[tauri::command]
 pub async fn browser_status() -> Res<Vec<BrowserStatus>> {
     tauri::async_runtime::spawn_blocking(|| browser::status(&keylo())).await.map_err(|e| e.to_string())
+}
+
+/// Why Safari's Keylo extension can't reach this app, when Keylo couldn't open its connection
+/// (None: it's open, or this isn't a Mac). Shown in Settings → Browser.
+static SAFARI_PROBLEM: Mutex<Option<String>> = Mutex::new(None);
+
+/// Opens Safari's connection (a socket in Keylo's app group folder) and answers on it until Keylo
+/// quits. When it can't, the reason is kept for Settings → Browser and the diagnostics log.
+#[cfg(target_os = "macos")]
+fn serve_safari() {
+    *SAFARI_PROBLEM.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    std::thread::spawn(|| {
+        if let Err(e) = keylo_platform::desktop_link::safari::serve(answer_safari) {
+            keylo_core::diag::error("browser", format!("Safari can't reach Keylo: {e}"));
+            let why = if e.kind() == std::io::ErrorKind::PermissionDenied {
+                "macOS blocked Keylo from its own Safari folder, so Safari can't reach Keylo.".to_string()
+            } else {
+                format!("Safari can't reach Keylo ({e}).")
+            };
+            *SAFARI_PROBLEM.lock().unwrap_or_else(|e| e.into_inner()) = Some(why);
+        }
+    });
+}
+
+#[tauri::command]
+pub fn safari_problem() -> Option<String> {
+    SAFARI_PROBLEM.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Asks macOS again whether Keylo may use its Safari folder: clears Keylo's answer to "access data
+/// from other apps" (a past "Don't Allow" is kept and refuses Keylo from then on), then opens
+/// Safari's connection again. Returns what's still wrong, if anything.
+#[tauri::command]
+pub async fn safari_retry(app: AppHandle) -> Res<Option<String>> {
+    #[cfg(target_os = "macos")]
+    if safari_problem().is_some() {
+        let id = app.config().identifier.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            for service in ["SystemPolicyAppData", "SystemPolicyAppDataDetailed"] {
+                let _ = std::process::Command::new("/usr/bin/tccutil").args(["reset", service, &id]).output();
+            }
+            serve_safari();
+            // A failure is quick; a working connection just keeps waiting for Safari.
+            std::thread::sleep(Duration::from_secs(2));
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    Ok(safari_problem())
 }
 
 fn which(id: &str) -> Res<Browser> {

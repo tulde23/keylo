@@ -51,13 +51,6 @@ pub fn start(app: AppHandle) {
             eprintln!("keylo: apps started from Keylo will ask before each start ({e})");
         }
     });
-    // Safari's Keylo extension, through the app extension inside Keylo.app (see browser.rs).
-    #[cfg(target_os = "macos")]
-    std::thread::spawn(|| {
-        if let Err(e) = keylo_platform::desktop_link::safari::serve(crate::browser::answer_safari) {
-            eprintln!("keylo: Safari can't reach Keylo ({e})");
-        }
-    });
     std::thread::spawn(|| loop {
         std::thread::sleep(Duration::from_secs(3));
         end_finished();
