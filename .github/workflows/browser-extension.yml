@@ -71,6 +71,12 @@ on:
 permissions:
   contents: read
 
+# bash with pipefail: a failed curl in `curl … | jq` fails its step instead of passing as jq's
+# success (Actions' default shell runs `bash -e` only).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   package:
     runs-on: ubuntu-24.04
@@ -208,11 +214,23 @@ jobs:
           echo "::add-mask::$token"
           item="publishers/$PUBLISHER_ID/items/$ITEM_ID"
           # Verified uploads: the signed CRX, never the zip (the store would refuse it).
-          curl -fsS -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/octet-stream" \
-            --data-binary "@$RUNNER_TEMP/keylo-$VERSION-browser-chrome-store.crx" \
-            "https://chromewebstore.googleapis.com/upload/v2/$item:upload" | jq .
-          curl -fsS -X POST -H "Authorization: Bearer $token" \
-            "https://chromewebstore.googleapis.com/v2/$item:publish" | jq .
+          api=https://chromewebstore.googleapis.com
+          # The store's own message on an error (--fail-with-body), e.g. a version still in review.
+          upload=$(curl -sS --fail-with-body -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/octet-stream" \
+            --data-binary "@$RUNNER_TEMP/keylo-$VERSION-browser-chrome-store.crx" "$api/upload/v2/$item:upload") \
+            || { echo "$upload"; echo "::error::The Chrome Web Store refused the upload"; exit 1; }
+          echo "$upload" | jq .
+          # Publish only the version just uploaded: an upload still being processed is waited for,
+          # and anything but success stops here (publish would resubmit whatever was there before).
+          state=$(echo "$upload" | jq -r '.uploadState // empty')
+          for _ in $(seq 30); do
+            # IN_PROGRESS in the API's enum; its upload page says UPLOAD_IN_PROGRESS.
+            [ "$state" = IN_PROGRESS ] || [ "$state" = UPLOAD_IN_PROGRESS ] || break
+            sleep 10
+            state=$(curl -fsS -H "Authorization: Bearer $token" "$api/v2/$item:fetchStatus" | jq -r '.lastAsyncUploadState // empty')
+          done
+          [ "$state" = SUCCEEDED ] || { echo "::error::The Chrome Web Store didn't take $VERSION (upload: ${state:-no state})"; exit 1; }
+          curl -sS --fail-with-body -X POST -H "Authorization: Bearer $token" "$api/v2/$item:publish" | jq .
 
   edge:
     needs: package
