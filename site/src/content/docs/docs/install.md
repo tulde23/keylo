@@ -193,6 +193,9 @@ before it installs anything (see [Updates](#updates)). The Windows installer and
 code-signed yet, so Windows may warn that the publisher is unknown. Use the checks above to confirm
 the file is genuine.
 
+To check a whole release at once, or to rebuild it from source and compare, see
+[Verify a release](/docs/security/verify-a-release/).
+
 ## Updates
 
 The desktop app checks for a new version when it starts and every 6 hours. When there is one, a card

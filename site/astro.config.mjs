@@ -113,6 +113,7 @@ export default defineConfig({
             'docs/security/encryption',
             'docs/security/attack-vectors',
             'docs/security/testing',
+            'docs/security/verify-a-release',
             'docs/security/post-quantum',
           ],
         },
