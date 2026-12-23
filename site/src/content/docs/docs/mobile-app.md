@@ -538,8 +538,9 @@ there too. See [Backups](/docs/import-export-backup/#backups).
 
 - **From an app**: straight from another password manager on your phone (see
   [Move between apps](#move-between-apps-on-your-phone)).
-- **From a file**: tap **Choose a file** for an export from 1Password, Bitwarden, LastPass,
-  KeePassXC, Apple Passwords, Chrome, Edge, Brave or Firefox, or a KeePass database. **Which files
+- **From a file**: tap **Choose a file** for an export from 1Password, Bitwarden, Proton Pass,
+  Dashlane, Enpass, LastPass, KeePassXC, Apple Passwords, Chrome, Edge, Brave or Firefox, or a
+  KeePass database. **Which files
   work?** lists the kinds.
 
 Check the list, then tap the import button at the bottom of the screen, like **Add 12 secrets**.

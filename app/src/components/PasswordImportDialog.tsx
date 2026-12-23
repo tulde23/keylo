@@ -25,7 +25,7 @@ const CHOICE_LABEL: Record<ImportChoice, string> = {
 };
 
 /**
- * Import another password manager's export (Chrome, Edge, Firefox, Bitwarden, 1Password (CSV or 1PUX),
+ * Import another password manager's export (Chrome, Edge, Firefox, Bitwarden, Proton Pass, Dashlane, Enpass, 1Password (CSV or 1PUX),
  * LastPass, KeePassXC, Apple Passwords), or a KeePass database itself, opened with its master password
  * or key file first. Keylo checks every row against the vault first, the way
  * Doctor matches (site and username, or the value; never just the name), and you review it: new,
@@ -187,6 +187,9 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
             <li><strong>Chrome, Edge, Firefox, LastPass, Apple Passwords:</strong> export as CSV.</li>
             <li><strong>1Password:</strong> export as <strong>1PUX</strong> to keep your vaults as folders, and your cards and notes as they are.</li>
             <li><strong>Bitwarden:</strong> export as CSV, or as <strong>JSON</strong> (not the encrypted kind) to bring your passkeys too.</li>
+            <li><strong>Proton Pass:</strong> export without encryption, and choose the <span className="mono">.zip</span> file. It keeps your vaults, cards and extra fields.</li>
+            <li><strong>Dashlane:</strong> export as CSV, and choose the <span className="mono">.zip</span> file it saves.</li>
+            <li><strong>Enpass:</strong> export as <strong>JSON</strong>.</li>
             <li><strong>KeePass or KeePassXC:</strong> choose the <span className="mono">.kdbx</span> file itself. No export needed.</li>
           </ul>
           <p className="muted">
@@ -199,7 +202,7 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
         <ChosenFile path={path}
           action={<button type="button" className="button small" onClick={pick}><FileUp size={14} /> Choose another…</button>} />
       ) : (
-        <DropZone title="Choose the export" hint="CSV, 1PUX, JSON, or a KeePass .kdbx file"
+        <DropZone title="Choose the export" hint="CSV, ZIP, JSON, 1PUX, or a KeePass .kdbx file"
           browse={<button type="button" className="button" onClick={pick}><FileUp size={15} /> Browse…</button>} />
       )}
 

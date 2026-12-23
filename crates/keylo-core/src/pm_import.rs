@@ -365,15 +365,26 @@ pub fn detect(path: &Path) -> Option<String> {
         return Some("KeePass".into());
     }
     if crate::onepux::is_zip(path) {
-        return crate::onepux::detect(path).then(|| "1Password".into());
+        if crate::onepux::detect(path) {
+            return Some("1Password".into());
+        }
+        return crate::pm_formats::zip_format(path).map(str::to_string);
     }
     if is_json(path) {
-        // Bitwarden's, by its "encrypted" flag and items: not just any JSON file.
-        let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+        // Bitwarden's, by its "encrypted" flag and items; Proton Pass's and Enpass's by their shape:
+        // not just any JSON file.
+        let text = zeroize::Zeroizing::new(std::fs::read_to_string(path).ok()?);
+        let doc: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+        if let Some(app) = crate::pm_formats::json_format(&doc) {
+            return Some(app.into());
+        }
         return (doc["items"].is_array() && doc["encrypted"].is_boolean()).then(|| "Bitwarden".into());
     }
     let mut reader = csv::ReaderBuilder::new().flexible(true).from_path(path).ok()?;
     let headers = reader.headers().ok()?.clone();
+    if let Some(app) = crate::pm_formats::csv_format(&header_names(&headers)) {
+        return Some(app.into());
+    }
     let columns = Columns::from(&headers);
     columns.password.map(|_| columns.format)
 }
@@ -950,6 +961,11 @@ fn update_existing(
     store.save(&draft, Some(&mine.info.name)).map(|_| ())
 }
 
+/// A CSV header's column names, trimmed and lowercase.
+fn header_names(headers: &csv::StringRecord) -> Vec<String> {
+    headers.iter().map(|h| h.trim().trim_start_matches('\u{feff}').to_lowercase()).collect()
+}
+
 /// Which column holds what, from the header.
 struct Columns {
     format: String,
@@ -1007,9 +1023,18 @@ pub(crate) fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)>
         bail!("This is a KeePass database: it opens with its master password or key file.");
     }
     if is_json(path) {
+        let text = zeroize::Zeroizing::new(std::fs::read_to_string(path).map_err(|e| Error::msg(format!("Couldn't open {}: {e}", path.display())))?);
+        if let Ok(doc) = serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')) {
+            if crate::pm_formats::json_format(&doc).is_some() {
+                return crate::pm_formats::read_json(&doc);
+            }
+        }
         return read_bitwarden_json(path);
     }
     if crate::onepux::is_zip(path) {
+        if !crate::onepux::detect(path) && crate::pm_formats::zip_format(path).is_some() {
+            return crate::pm_formats::read_zip(path);
+        }
         return crate::onepux::read(path);
     }
     let mut reader = csv::ReaderBuilder::new()
@@ -1017,10 +1042,13 @@ pub(crate) fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)>
         .from_path(path)
         .map_err(|e| Error::msg(format!("Couldn't open {}: {e}", path.display())))?;
     let headers = reader.headers().map_err(|e| Error::msg(format!("Couldn't read {}: {e}", path.display())))?.clone();
+    if let Some(app) = crate::pm_formats::csv_format(&header_names(&headers)) {
+        return crate::pm_formats::read_csv(path, app);
+    }
     let c = Columns::from(&headers);
     if c.password.is_none() {
         bail!(
-            "{} doesn't look like a password export: it has no password column. Export \"CSV\" from Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass, KeePassXC or Apple Passwords.",
+            "{} doesn't look like a password export: it has no password column. Export \"CSV\" from Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass, KeePassXC, Apple Passwords, Proton Pass or Dashlane.",
             path.display()
         );
     }
