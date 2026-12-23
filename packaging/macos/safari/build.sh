@@ -19,7 +19,8 @@ mkdir -p "$appex/Contents/MacOS" "$appex/Contents/Resources"
 sed "s/__VERSION__/$version/g" "$here/Info.plist" > "$appex/Contents/Info.plist"
 
 # An app extension's entry point is NSExtensionMain, which loads the principal class (Info.plist).
-swiftc -O -module-name KeyloSafari -parse-as-library -application-extension \
+# For macOS 14 and later, whatever macOS builds it (swiftc's default is the building Mac's version).
+swiftc -O -target "$(uname -m)-apple-macos14.0" -module-name KeyloSafari -parse-as-library -application-extension \
   "$here/SafariWebExtensionHandler.swift" "$here/../KeyloLink.swift" -o "$appex/Contents/MacOS/KeyloSafari" \
   -framework SafariServices -framework AppKit -framework Security \
   -Xlinker -e -Xlinker _NSExtensionMain

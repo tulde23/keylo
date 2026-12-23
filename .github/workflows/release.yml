@@ -48,6 +48,12 @@
 #   APPLE_API_KEY_ID            its key id
 #   APPLE_API_ISSUER            its issuer id
 #
+# Runner secret (optional: without it the macOS build always uses GitHub's macos-15):
+#   RUNNER_STATUS_TOKEN         a repository secret (not in the release environment, so picking the
+#                               runner needs no approval): a fine-grained personal access token with
+#                               Administration: read on tulde23/keylo only. The mac-runner job uses it
+#                               to see whether the self-hosted keylo-mac runner is online.
+#
 # Mac AutoFill secrets (optional: without them the release has no Mac AutoFill, with a notice):
 #   APPLE_PROFILE_APP           Keylo.app's Developer ID provisioning profile, base64: app id
 #                               io.github.tulde23.keylo with the AutoFill Credential Provider capability
@@ -119,6 +125,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Where the macOS build runs: the self-hosted keylo-mac runner when it's online, else GitHub's
+  # macos-15. GitHub's Apple silicon runners are sometimes so short that a job waits 15 minutes and
+  # is cancelled ("not acquired by Runner of type hosted"), which stops the whole release. Asking
+  # which runners are online needs a token with Administration: read (RUNNER_STATUS_TOKEN, see the
+  # top of this file); without it, or if GitHub can't say, the build uses macos-15 as before.
+  mac-runner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      runner: ${{ steps.pick.outputs.runner }}
+    steps:
+      - name: Pick the macOS runner
+        id: pick
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+        run: |
+          runner=macos-15
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::No RUNNER_STATUS_TOKEN: the macOS build uses GitHub's macos-15."
+          elif online=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" --paginate \
+              --jq '.runners[] | select(.status == "online" and ([.labels[].name] | index("keylo-mac"))) | .name'); then
+            if [ -n "$online" ]; then
+              runner=keylo-mac
+              echo "::notice::The keylo-mac runner is online ($(echo "$online" | head -1)): the macOS build runs there."
+            else
+              echo "::notice::The keylo-mac runner is offline: the macOS build uses GitHub's macos-15."
+            fi
+          else
+            echo "::warning::Couldn't list the runners (is RUNNER_STATUS_TOKEN still valid?): the macOS build uses GitHub's macos-15."
+          fi
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -185,7 +224,7 @@ jobs:
           {
             echo "commit: $GITHUB_SHA"
             echo "version: $VERSION"
-            echo "runner: $ImageOS $ImageVersion ($RUNNER_ARCH)"
+            echo "runner: ${ImageOS:-self-hosted $RUNNER_NAME} ${ImageVersion:-} ($RUNNER_ARCH)"
             rustc -vV
             cargo -V
             echo "node: $(node -v), npm $(npm -v)"
@@ -276,7 +315,7 @@ jobs:
           {
             echo "commit: $GITHUB_SHA"
             echo "version: $VERSION"
-            echo "runner: $ImageOS $ImageVersion ($RUNNER_ARCH)"
+            echo "runner: ${ImageOS:-self-hosted $RUNNER_NAME} ${ImageVersion:-} ($RUNNER_ARCH)"
             rustc -vV
             cargo -V
             echo "node: $(node -v), npm $(npm -v)"
@@ -294,7 +333,10 @@ jobs:
           if-no-files-found: error
 
   macos:
-    runs-on: macos-15
+    needs: mac-runner
+    # keylo-mac (Apple silicon, like macos-15) when it's online: see the mac-runner job. Every Swift
+    # program is built for macOS 14 and later (-target), so the Mac it's built on doesn't matter.
+    runs-on: ${{ needs.mac-runner.outputs.runner }}
     timeout-minutes: 60
     # Developer ID signing, notarizing and the update signature.
     environment: release
@@ -322,7 +364,8 @@ jobs:
         run: |
           cargo build --release --locked -p keylo-cli
           # The embedded Info.plist names the helper "Keylo" in Touch ID prompts.
-          swiftc -O packaging/macos/keylo-mac.swift -o target/release/keylo-mac \
+          # For macOS 14 and later, whatever macOS builds it (swiftc's default is the building Mac's).
+          swiftc -O -target arm64-apple-macos14.0 packaging/macos/keylo-mac.swift -o target/release/keylo-mac \
             -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker packaging/macos/keylo-mac-Info.plist
           # Safari's Keylo extension, inside its app extension (signed below).
           bash packaging/macos/safari/build.sh target/release "$VERSION"
@@ -477,7 +520,7 @@ jobs:
           {
             echo "commit: $GITHUB_SHA"
             echo "version: $VERSION"
-            echo "runner: $ImageOS $ImageVersion ($RUNNER_ARCH)"
+            echo "runner: ${ImageOS:-self-hosted $RUNNER_NAME} ${ImageVersion:-} ($RUNNER_ARCH)"
             rustc -vV
             cargo -V
             echo "node: $(node -v), npm $(npm -v)"
