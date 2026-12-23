@@ -281,6 +281,8 @@ fn main() {
             updates::open_legal,
             updates::open_feedback,
             browser::browser_status,
+            browser::safari_problem,
+            browser::safari_retry,
             ssh_agent::ssh_agent_status,
             ssh_agent::ssh_agent_wsl,
             ssh_agent::ssh_agent_set_enabled,

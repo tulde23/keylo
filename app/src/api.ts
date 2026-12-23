@@ -1439,6 +1439,10 @@ export const api = {
   sshAgentOpenWsl: (distro: string) => invoke<void>("ssh_agent_open_wsl", { distro }),
   sshAgentSetupWsl: (distro: string) => invoke<SshAgentStatus>("ssh_agent_setup_wsl", { distro }),
   browserStatus: () => invoke<BrowserStatus[]>("browser_status"),
+  /** Why Safari's Keylo extension can't reach the app (null: it can, or not a Mac). */
+  safariProblem: () => invoke<string | null>("safari_problem"),
+  /** Asks macOS again for Keylo's Safari folder, then reopens Safari's connection; what's still wrong. */
+  safariRetry: () => invoke<string | null>("safari_retry"),
   browserConnect: (id: string) => invoke<BrowserStatus[]>("browser_connect", { id }),
   browserDisconnect: (id: string) => invoke<BrowserStatus[]>("browser_disconnect", { id }),
   browserLinks: () => invoke<BrowserLink[]>("browser_links"),

@@ -331,7 +331,11 @@ mod imp {
         if UnixStream::connect(&path).is_ok() {
             return Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, "another Keylo app is serving this data folder"));
         }
-        let _ = std::fs::remove_file(&path);
+        // Can't remove it (macOS refusing the folder): say so, rather than "address in use".
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
         let listener = UnixListener::bind(&path)?;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
         for stream in listener.incoming() {

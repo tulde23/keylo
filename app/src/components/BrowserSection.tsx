@@ -37,6 +37,7 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
   const [browsers, setBrowsers] = useState<BrowserStatus[] | null>(null);
   const [links, setLinks] = useState<BrowserLink[] | null>(null);
   const [frames, setFrames] = useState<BrowserFrameTrust[]>([]);
+  const [safari, setSafari] = useState<string | null>(null);
 
   const loadLinks = useCallback(() => {
     api.browserLinks().then(setLinks).catch(() => {});
@@ -44,6 +45,7 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
   }, []);
   useEffect(() => {
     run(() => api.browserStatus()).then((b) => b && setBrowsers(b));
+    if (IS_MAC) api.safariProblem().then(setSafari).catch(() => {});
     loadLinks();
     // A browser linked while this is open shows up here.
     const stop = listen("keylo://data-changed", loadLinks);
@@ -56,6 +58,13 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
       setBrowsers(next);
       toast(b.connected ? `${b.name} can no longer start Keylo.` : `${b.name} can start Keylo now. Restart it if the extension can't reach Keylo.`);
     }
+  };
+
+  const retrySafari = async () => {
+    const left = await run(() => api.safariRetry());
+    if (left === undefined) return;
+    setSafari(left);
+    toast(left ? "macOS still blocks Keylo. Quit Keylo, open it again, and choose Allow if macOS asks." : "Safari can reach Keylo now.");
   };
 
   const unlink = async (l: BrowserLink) => {
@@ -142,8 +151,13 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
                 <Compass size={18} />
                 <div className="key-text">
                   <strong>Safari</strong>
-                  <span className="muted">Comes with Keylo. Turn it on in Safari: Settings, then Extensions, then Keylo.</span>
+                  {safari ? (
+                    <span className="error-text">{safari} Click Fix, and choose Allow if macOS asks.</span>
+                  ) : (
+                    <span className="muted">Comes with Keylo. Turn it on in Safari: Settings, then Extensions, then Keylo.</span>
+                  )}
                 </div>
+                {safari && <button className="button small primary" onClick={retrySafari}>Fix</button>}
               </li>
             )}
             {shown.map((b) => (

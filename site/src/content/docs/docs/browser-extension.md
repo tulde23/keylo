@@ -85,6 +85,11 @@ The extension comes with Keylo, so there's nothing to download.
 Then [link Safari](#link-your-browser) from the Keylo button in the toolbar. Safari needs version
 18.4 or later.
 
+If the Keylo button says Keylo isn't open while it is, open Keylo's **Settings → Browser**. When
+macOS blocks Keylo from the folder Safari reaches it through, the **Safari** row says so. Click
+**Fix**, and choose **Allow** if macOS asks. This can happen after someone chose **Don't Allow**
+when macOS asked whether Keylo may access data from other apps.
+
 ### Chrome, Edge and Brave
 
 1. Open Keylo in your browser's store:
