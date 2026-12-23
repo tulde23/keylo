@@ -43,9 +43,10 @@ function statusLabel(status: string, update: boolean): string | undefined {
 
 /** The files Keylo reads, behind "Which files work?". */
 const WHICH_FILES = [
-  'Keylo reads exports from 1Password, Bitwarden, LastPass, KeePass, Apple Passwords, Chrome, Edge, Brave and Firefox.',
+  'Keylo reads exports from 1Password, Bitwarden, Proton Pass, Dashlane, Enpass, mSecure, RoboForm, AliasVault, LastPass, KeePass, Apple Passwords, Google Password Manager, Chrome, Edge, Brave and Firefox.',
   '1Password: choose the 1PUX export. It keeps your vaults as folders, and your cards and notes as they are.',
   'Bitwarden: choose the unencrypted JSON export to bring your passkeys too.',
+  'Proton Pass: export without encryption, and choose the .zip file. Dashlane: export as CSV, and choose the .zip file. Enpass: export as JSON.',
   'KeePass, KeePassXC or KeePassDX: choose the database itself (the .kdbx file).',
   'Everything else: the CSV file it exports.',
 ].join('\n\n');

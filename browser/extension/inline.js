@@ -6,6 +6,9 @@
 //   switch between text and password (show/hide). It asks Keylo only once a page has such a field.
 // - Shows a small Keylo mark in them: in a sign-in field when Keylo has a login for the site (or is
 //   locked); in a new-password field always. It turns red on a page Keylo flagged (a lookalike).
+// - Clicking into a sign-in field yourself (a click or Tab, not the page moving focus) opens the
+//   popover too, when Keylo has logins for the site or is locked: a list, never a prompt. Typing or Esc
+//   closes it. Off with "Show my logins when I click in a sign-in field" in the toolbar's Settings.
 // - Clicking it opens Keylo's popover: an extension page in a frame, inside a closed shadow root, at
 //   a per-session random address. The page can't read, script or reuse it. Filling happens only from
 //   a click (or Enter) in that popover; Keylo still checks the page's address before releasing anything.
@@ -94,6 +97,17 @@
   let contextField = null; // the field you last right-clicked
   let clickedAt = 0;       // when you were last in a sign-in or new-password field here
   let focusedField = null; // the field you're in now, if Keylo knows it
+  let userAt = 0;          // when you last clicked or pressed a key: a focus right after is yours
+  let autoFor = null;      // the field whose popover opened by itself (closes when you type)
+  let waitingFor = null;   // a field you clicked into before Keylo answered about this page
+  const quiet = new WeakSet(); // fields whose popover you closed: not opened again until you leave them
+  // On unless you turned it off (the toolbar popup's Settings).
+  let openOnFocus = true;
+  const ON_FOCUS = "keyloOpenOnFocus";
+  try {
+    chrome.storage.local.get(ON_FOCUS).then((r) => { openOnFocus = r[ON_FOCUS] !== false; }, () => {});
+    chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && ON_FOCUS in c) openOnFocus = c[ON_FOCUS].newValue !== false; });
+  } catch { /* no storage here: stays on */ }
 
   // A field Keylo works with: shown, and not a hidden trap (tiny fields some sites use against bots).
   // Fields under 60 x 16 px get their mark just outside, while you're in them (see markSpot).
@@ -374,6 +388,8 @@
   }
 
   function closeMenu() {
+    if (openFor) quiet.add(openFor);
+    autoFor = null;
     if (inFrame) {
       if (openFor) chrome.runtime.sendMessage({ type: "frame-close" }, () => void chrome.runtime.lastError);
       openFor = null;
@@ -429,7 +445,27 @@
       if (chrome.runtime.lastError || !reply || reply.error) return;
       state = { ...reply, passkeys: Math.max(reply.passkeys || 0, state ? state.passkeys || 0 : 0) };
       schedulePlace();
+      const waiting = waitingFor;
+      waitingFor = null;
+      if (waiting && waiting === focusedField) {
+        place(); // the marks now, so autoOpen sees whether this field's shows
+        autoOpen(waiting);
+      }
     });
+  }
+
+  /** Opens the popover by itself for a sign-in field you just clicked or tabbed into. */
+  function autoOpen(el) {
+    if (!openOnFocus || inFrame || openFor || quiet.has(el) || modes.get(el) !== "login" || el.value) return;
+    if (!state) {
+      waitingFor = el; // Keylo hasn't answered yet: decide when it does
+      return;
+    }
+    // Only with something to show: logins for this site, or Keylo locked (an Unlock button, no prompt).
+    if (state.warning || state.offline || !(state.count > 0 || state.locked)) return;
+    if (icons.get(el)?.style.display === "none") return;
+    openMenu(el, "login", false);
+    autoFor = el;
   }
 
   // ------------------------------------------------------------------ a suggested password
@@ -565,13 +601,23 @@
     }
     // Not known yet, or Keylo wasn't reachable: ask again (Keylo may have started since).
     if ((!state || state.offline) && modes.has(el) && Date.now() - askedAt > 3000) askState();
+    // You moved here yourself (not the page's autofocus): show your logins for it.
+    if (modes.has(el) && e.isTrusted && Date.now() - userAt < 1000) autoOpen(el);
   }, true);
   document.addEventListener("focusout", (e) => {
-    if (focusedField && target(e) === focusedField) {
+    const el = target(e);
+    if (el && !openFor) quiet.delete(el); // left it: the next time you come back, it opens again
+    if (el === waitingFor) waitingFor = null;
+    if (focusedField && el === focusedField) {
       focusedField = null;
       schedulePlace();
     }
   }, true);
+  for (const type of ["pointerdown", "keydown"]) {
+    document.addEventListener(type, (e) => { if (e.isTrusted) userAt = Date.now(); }, true);
+  }
+  // Typing in the field: you're not choosing a login, so the popover that opened by itself closes.
+  document.addEventListener("input", (e) => { if (e.isTrusted && autoFor && target(e) === autoFor) closeMenu(); }, true);
   document.addEventListener("contextmenu", (e) => { contextField = target(e); }, true);
 
   // ------------------------------------------------------------------ after you sign in

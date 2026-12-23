@@ -72,6 +72,7 @@ pub mod sandbox_sweep;
 pub mod cxf;
 pub mod custom_fields;
 pub mod onepux;
+pub mod pm_formats;
 pub mod pm_import;
 pub mod redactor;
 pub mod refs;

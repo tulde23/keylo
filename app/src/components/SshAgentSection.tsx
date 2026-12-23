@@ -100,6 +100,20 @@ export default function SshAgentSection({ run, verifierName, onOpenKey }: { run:
           <input type="checkbox" role="switch" className="switch" checked={status.enabled} disabled={busy}
             onChange={(e) => act(() => api.sshAgentSetEnabled(e.target.checked), (s) => s.enabled ? (s.listening ? "Keylo's SSH agent is on." : null) : "Keylo's SSH agent is off.")} />
         </label>
+        {status.enabled && (
+          <label className="switch-row">
+            <span className="switch-text">
+              <strong>Remember approvals until Keylo locks</strong>
+              <span className="muted">
+                Once you allow a program to use a key, Keylo doesn't ask again until it locks, instead of only for your
+                session. Paranoid still asks every time.
+              </span>
+            </span>
+            <input type="checkbox" role="switch" className="switch" checked={status.rememberUntilLock} disabled={busy}
+              onChange={(e) => act(() => api.sshAgentSetRememberUntilLock(e.target.checked),
+                (s) => s.rememberUntilLock ? "SSH approvals now last until Keylo locks." : "SSH approvals now last for your session.")} />
+          </label>
+        )}
         {status.enabled && status.problem && (
           <div className="critical-note"><AlertTriangle size={16} /> {status.problem}</div>
         )}

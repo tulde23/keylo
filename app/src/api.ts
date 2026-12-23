@@ -1030,6 +1030,8 @@ export interface SshWslDistro {
 /** Keylo's SSH agent: whether it's on and listening, its keys, and what's set up around it. */
 export interface SshAgentStatus {
   enabled: boolean;
+  /** Approvals last until Keylo locks, instead of for the session. */
+  rememberUntilLock: boolean;
   listening: boolean;
   address: string;
   problem: string | null;
@@ -1413,6 +1415,7 @@ export const api = {
   /** Asks for Windows Hello / Touch ID. */
   sshAgentSetEnabled: (enabled: boolean) => invoke<SshAgentStatus>("ssh_agent_set_enabled", { enabled }),
   sshAgentSetOffer: (name: string, offer: SshOffer) => invoke<SshAgentStatus>("ssh_agent_set_offer", { name, offer }),
+  sshAgentSetRememberUntilLock: (on: boolean) => invoke<SshAgentStatus>("ssh_agent_set_remember_until_lock", { on }),
   /** Fills in missing public keys from the private keys; returns the keys it couldn't read, with why. */
   /** Makes a new SSH key in the vault: Ed25519, or RSA (4096 bits). Returns its public key line. */
   sshAgentNewKey: (input: { name: string; kind: "ed25519" | "rsa"; host: string | null; username: string | null; offer: boolean }) =>

@@ -196,7 +196,7 @@ pub async fn pick_password_export(window: WebviewWindow) -> Option<String> {
         .file()
         .set_parent(&window)
         .set_title("Choose the export from your other password manager")
-        .add_filter("Password export (CSV, Bitwarden JSON, 1Password 1PUX or KeePass)", &["csv", "json", "1pux", "kdbx", "kdb"])
+        .add_filter("Password export (CSV, JSON, ZIP, 1Password 1PUX or KeePass)", &["csv", "json", "zip", "1pux", "kdbx", "kdb"])
         .blocking_pick_file()
         .and_then(|p| p.into_path().ok())
         .map(|p| p.display().to_string())

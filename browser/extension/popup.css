@@ -161,6 +161,8 @@ main > p.us { padding: 0 6px; }
 .details p { margin: 6px 0 0; overflow-wrap: anywhere; }
 .setrow { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px; }
 .setrow .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setrow.check { cursor: pointer; }
+.setrow.check input { margin: 0; accent-color: #7c3aed; }
 .actions .wide { flex: 1; width: auto; }
 .mono { font-family: ui-monospace, "Cascadia Mono", Menlo, monospace; }
 

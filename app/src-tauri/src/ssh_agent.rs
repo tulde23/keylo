@@ -256,8 +256,10 @@ fn approve(b: &AppBackend, key: &str, target: Option<&str>) -> Result<(), String
     }
     let config = KeyloConfig::load().unwrap_or_default();
     let level = profile::level_of(&config).unwrap_or_else(|| profile::nearest(&config));
-    let remember = Remember::for_level(level, config.session_minutes);
-    if unlocked && APPROVALS.lock().unwrap().allowed(&b.program, key, remember, Instant::now()) {
+    let remember = Remember::for_level(level, config.session_minutes, config.ssh_agent.remember_until_lock);
+    // A sign-in to a server the agent verified: an approval for it covers any program.
+    let server = target.and_then(|t| t.strip_prefix("to sign in to "));
+    if unlocked && APPROVALS.lock().unwrap().allowed(&b.program, key, server, remember, Instant::now()) {
         return Ok(());
     }
     if keylo_platform::vault_has_passphrase().unwrap_or(false) && !keylo_platform::unlock_vault(None).unwrap_or(true) {
@@ -289,7 +291,7 @@ fn approve(b: &AppBackend, key: &str, target: Option<&str>) -> Result<(), String
     });
     match rx.recv_timeout(ANSWER_WITHIN) {
         Ok(Ok(())) => {
-            APPROVALS.lock().unwrap().approve(&b.program, key, Instant::now());
+            APPROVALS.lock().unwrap().approve(&b.program, key, server, Instant::now());
             Ok(())
         }
         Ok(Err(e)) => {
@@ -337,6 +339,8 @@ fn show_window(app: &AppHandle) -> Option<WebviewWindow> {
 #[serde(rename_all = "camelCase")]
 pub struct SshAgentStatus {
     enabled: bool,
+    /// Approvals last until Keylo locks (the setting), instead of for the session.
+    remember_until_lock: bool,
     listening: bool,
     /// The pipe or socket.
     address: String,
@@ -381,6 +385,7 @@ fn status() -> SshAgentStatus {
     let lines = ssh_config_lines(&address);
     SshAgentStatus {
         enabled: config.ssh_agent.enabled,
+        remember_until_lock: config.ssh_agent.remember_until_lock,
         listening: LISTENER.lock().unwrap().is_some(),
         address: address.display(),
         problem: PROBLEM.lock().unwrap().clone(),
@@ -427,6 +432,16 @@ pub async fn ssh_agent_set_enabled(window: WebviewWindow, enabled: bool) -> Res<
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+/// Whether SSH approvals last until Keylo locks, instead of for the session's length.
+#[tauri::command]
+pub async fn ssh_agent_set_remember_until_lock(window: WebviewWindow, on: bool) -> Res<SshAgentStatus> {
+    confirm(&window, if on { "Keylo: remember SSH approvals until Keylo locks" } else { "Keylo: remember SSH approvals for the session only" }).await?;
+    let mut config = KeyloConfig::load().map_err(err)?;
+    config.ssh_agent.remember_until_lock = on;
+    config.save().map_err(err)?;
+    tauri::async_runtime::spawn_blocking(status).await.map_err(|e| e.to_string())
 }
 
 /// Whether the agent offers one key to SSH.
