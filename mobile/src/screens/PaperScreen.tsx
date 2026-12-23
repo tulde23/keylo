@@ -1,11 +1,11 @@
 /**
  * Paper copy: the passwords someone can't afford to lose, printed for a safe. Pinned secrets and
- * important accounts (email, bank, …) start ticked; any other can be ticked too. Printing asks for
+ * important accounts (email, bank, …) start selected; any other can be selected too. Printing asks for
  * Face ID / fingerprint first, then opens the system print dialog: Keylo writes no file.
  */
 import type { PaperCandidate } from 'keylo-rn';
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { showAlert } from '../Dialog';
@@ -31,12 +31,44 @@ export default function PaperScreen() {
   });
   const [picked, setPicked] = useState<Set<string>>(() => new Set(list.filter((c) => c.suggested).map((c) => c.name)));
   const [query, setQuery] = useState('');
+  /** The type shown (its label), or undefined for every type. */
+  const [kind, setKind] = useState<string>();
   const [busy, setBusy] = useState(false);
+
+  // The types in the vault, most secrets first: someone may want every card, or every Wi-Fi network.
+  const kinds = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of list) counts.set(c.typeLabel, (counts.get(c.typeLabel) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [list]);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? list.filter((c) => c.name.toLowerCase().includes(q) || (c.website ?? '').toLowerCase().includes(q)) : list;
-  }, [list, query]);
+    return list.filter((c) => (kind === undefined || c.typeLabel === kind)
+      && (!q || c.name.toLowerCase().includes(q) || (c.website ?? '').toLowerCase().includes(q)));
+  }, [list, query, kind]);
+  const allShownSelected = shown.length > 0 && shown.every((c) => picked.has(c.name));
+  /** Selects every secret shown, or clears them all when they already are. */
+  const selectShown = () => setPicked((p) => {
+    const next = new Set(p);
+    for (const c of shown) {
+      if (allShownSelected) next.delete(c.name);
+      else next.add(c.name);
+    }
+    return next;
+  });
+
+  const kindChip = (label: string, n: number, value: string | undefined) => {
+    const on = kind === value;
+    return (
+      <Pressable key={label} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={`${label}, ${n}`} testID={`paper-kind-${label}`}
+        onPress={() => setKind(value)} hitSlop={{ top: 4, bottom: 4 }}
+        style={({ pressed }) => [styles.chip, { backgroundColor: on ? t.accent : pressed ? t.border : t.accentSoft }]}>
+        <Text style={{ color: on ? t.onAccent : t.accent, fontSize: 14, fontWeight: '600' }} numberOfLines={1}>{label}</Text>
+        <Text style={{ color: on ? t.onAccent : t.muted, fontSize: 13 }}>{n}</Text>
+      </Pressable>
+    );
+  };
 
   const toggle = (name: string) => setPicked((p) => {
     const next = new Set(p);
@@ -75,10 +107,27 @@ export default function PaperScreen() {
       <FormScroll contentContainerStyle={styles.content}>
         <Para>
           A printed copy of the passwords you can't lose, for a safe or a fire box. Your pinned secrets and important accounts
-          (email, bank and others) are ticked. Tick anything else you want on the page.
+          (email, bank and others) are selected. Select anything else you want on the page.
         </Para>
         <TextInput testID="paper-search" accessibilityLabel="Find a secret" placeholder="Find a secret" placeholderTextColor={t.muted} value={query} onChangeText={setQuery}
           autoCapitalize="none" autoCorrect={false} style={[styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }]} />
+        {kinds.length > 1 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled"
+            accessibilityRole="radiogroup" accessibilityLabel="Show a type" style={styles.chipScroll}>
+            {kindChip('All', list.length, undefined)}
+            {kinds.map(([label, n]) => kindChip(label, n, label))}
+          </ScrollView>
+        )}
+        {shown.length > 0 && (
+          <View style={styles.selectRow}>
+            <Pressable accessibilityRole="button" testID="paper-select-all" onPress={selectShown} hitSlop={8}>
+              <Text style={{ color: t.accent, fontSize: 15, fontWeight: '600' }}>
+                {allShownSelected ? 'Clear all' : shown.length === 1 ? 'Select it' : `Select all ${shown.length}`}
+              </Text>
+            </Pressable>
+            <Text style={{ color: t.muted, fontSize: 14 }}>{count === 1 ? '1 selected' : `${count} selected`}</Text>
+          </View>
+        )}
         <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
           {shown.length === 0 && <Text style={[styles.empty, { color: t.muted }]}>{list.length ? 'No secrets match.' : 'No secrets to print yet.'}</Text>}
           {shown.map((c, i) => {
@@ -99,14 +148,15 @@ export default function PaperScreen() {
         </View>
         <Para small>
           Each login prints its website, username, password and one-time code setup key, plus its notes (where recovery codes
-          usually are). Anyone who reads the paper can sign in as you, so keep it locked away. If you choose Save as PDF in the
+          usually are). Passkeys aren't printed: nobody can type one back in, so keep the account's recovery codes instead.
+          Anyone who reads the paper can sign in as you, so keep it locked away. If you choose Save as PDF in the
           print dialog, that file isn't encrypted: print it, then delete it.
         </Para>
       </FormScroll>
       {/* Pinned under the list (#321), as on Import: in view however long the list is. */}
       <View style={[styles.bar, { borderColor: t.border, backgroundColor: t.bg, paddingBottom: insets.bottom + 12 }]}>
         <Button title={count === 1 ? 'Print 1 secret' : `Print ${count} secrets`} icon="print" testID="paper-print" busy={busy} onPress={() => void print()}
-          disabled={count === 0} disabledReason="Tick at least one secret." />
+          disabled={count === 0} disabledReason="Select at least one secret." />
       </View>
     </View>
   );
@@ -119,4 +169,9 @@ const styles = StyleSheet.create({
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10, minHeight: 52 },
   empty: { padding: 14, fontSize: 15 },
+  // The type filter scrolls sideways, edge to edge, under the search.
+  chipScroll: { marginHorizontal: -16 },
+  chips: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, minHeight: 36, borderRadius: 18, maxWidth: 220 },
+  selectRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 },
 });

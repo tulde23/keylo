@@ -3525,3 +3525,21 @@ button.tag-chip-label:hover { text-decoration: underline; }
 @keyframes screen-out { to { opacity: 0; } }
 @keyframes screen-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
+
+/* Paper copy: the type filter (pills that wrap), and the select-all line under it. */
+.kind-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.kind-pill {
+  display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 6px 0 12px; border-radius: 999px;
+  border: 1px solid transparent; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 13px;
+  font-weight: 600; cursor: pointer; white-space: nowrap; transition: background 120ms, color 120ms, border-color 120ms;
+}
+.kind-pill:hover { border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.kind-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kind-pill-count {
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--muted); font-size: 11.5px; font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.kind-pill.on { background: var(--accent); color: var(--on-accent); }
+.kind-pill.on .kind-pill-count { background: color-mix(in srgb, var(--on-accent) 22%, transparent); color: var(--on-accent); }
+.paper-select-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: -4px; }
