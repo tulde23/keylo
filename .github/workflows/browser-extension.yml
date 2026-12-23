@@ -1,0 +1,333 @@
+# Packages the browser extension and sends it to the Chrome Web Store, Microsoft Edge Add-ons and
+# Firefox Add-ons. Every store update goes through here, one run each:
+#
+#   - A push to main that changes the extension and nothing the app is built from: no app build.
+#     Version: the latest app release's plus this workflow's run number (2.5.153 -> 2.5.153.7), newer
+#     than the last one each time, as the stores require; the next app release (2.5.154) is newer
+#     still. The commit gets the tag extension-v<version> once every store took it, so the stores
+#     aren't sent the same extension again (.github/extension-changed.sh).
+#   - An app release whose extension changed: release.yml starts this run with the release's commit
+#     and version, and which stores to send it to. A push that changes the app and the extension
+#     waits for that release.
+#   - By hand (Actions → browser-extension → Run workflow): with a released version and its commit
+#     to resend a release, or with neither to send main as above.
+#
+# Safari's extension is inside the Mac app: it updates with the app.
+#
+# The stores' APIs only update an extension that's already listed: the first upload to each store
+# is by hand (browser/store/README.md). A store whose secrets aren't set is skipped with a notice.
+#
+# Chrome: the listing has verified uploads turned on, so the store takes only a CRX signed with
+# Keylo's own key. A stolen Google account or API token alone still can't publish a version.
+# The job signs the store zip with browser/store/sign-crx.sh and checks the result against
+# browser/store/chrome-store-public-key.pem before uploading it.
+#
+# Chrome Web Store (API v2):
+#   secrets   CWS_CRX_PRIVATE_KEY                                    the signing key (PEM), the same as
+#                                                                    keylo/chrome-web-store-signing-key
+#             CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN   an OAuth client and a refresh token
+#                                                                    for the chromewebstore scope
+#             CWS_PUBLISHER_ID                                       your publisher id
+#   variable  CWS_ITEM_ID                                            the extension's id in the store
+# Microsoft Edge Add-ons (API v1.1, Partner Center → Microsoft Edge → Publish API):
+#   secrets   EDGE_CLIENT_ID, EDGE_API_KEY
+#   variable  EDGE_PRODUCT_ID                                        the product id in Partner Center
+# Firefox Add-ons (addons.mozilla.org → Tools → Manage API Keys):
+#   secrets   AMO_JWT_ISSUER, AMO_JWT_SECRET                         the key's "JWT issuer" and secret
+#   variable  AMO_CHANNEL     "listed" (the default): sent to Keylo's listing for review, not waited
+#                             for. "unlisted": Mozilla signs it for download from GitHub; the run
+#                             waits and adds keylo-<v>-browser-firefox.xpi to the app release (so
+#                             only with one: never on a change to the extension alone).
+# All of them live in the "release" environment, so its protection rules apply.
+name: browser-extension
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'browser/extension/**'
+      - 'browser/manifest.firefox.json'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: A released version to resend, e.g. 2.5.153 (empty = main, as a push would)
+        default: ''
+      commit:
+        description: That release's commit (the full SHA); with version only
+        default: ''
+      chrome:
+        description: Chrome Web Store
+        type: boolean
+        default: true
+      edge:
+        description: Microsoft Edge Add-ons
+        type: boolean
+        default: true
+      firefox:
+        description: Firefox Add-ons
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      commit: ${{ steps.plan.outputs.commit }}
+      release: ${{ steps.plan.outputs.release }}
+      chrome: ${{ steps.plan.outputs.chrome }}
+      edge: ${{ steps.plan.outputs.edge }}
+      firefox: ${{ steps.plan.outputs.firefox }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+
+      - name: Plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          IN_VERSION: ${{ inputs.version }}
+          IN_COMMIT: ${{ inputs.commit }}
+          IN_CHROME: ${{ inputs.chrome }}
+          IN_EDGE: ${{ inputs.edge }}
+          IN_FIREFOX: ${{ inputs.firefox }}
+        run: |
+          out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; echo "$1: $2"; }
+          if [ -n "$IN_VERSION" ]; then
+            # A release's extension: its version and its commit.
+            [[ "$IN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$IN_VERSION' isn't a release version"; exit 1; }
+            [[ "$IN_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit must be the release's full SHA"; exit 1; }
+            out version "$IN_VERSION"; out commit "$IN_COMMIT"; out release true
+            out chrome "$IN_CHROME"; out edge "$IN_EDGE"; out firefox "$IN_FIREFOX"
+            exit 0
+          fi
+          [ -z "$IN_COMMIT" ] || { echo "::error::commit goes with version"; exit 1; }
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The latest release, '$latest', isn't a three-part version"; exit 1; }
+          out version "${latest#v}.$GITHUB_RUN_NUMBER"; out commit "$GITHUB_SHA"; out release false
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            out chrome "$IN_CHROME"; out edge "$IN_EDGE"; out firefox "$IN_FIREFOX"
+            exit 0
+          fi
+          # A push. One that changes what release.yml builds (the same paths it starts on: keep the
+          # two in step) gets an app release, which starts this workflow for the extension.
+          ship=true
+          if [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+            files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --jq '.files[].filename')
+            if printf '%s\n' "$files" | grep -vE '^packaging/(chocolatey|winget|homebrew)/|^crates/keylo-ffi/' \
+                | grep -qE '^(Cargo\.(toml|lock)|build-version\.rs|crates/|app/(index\.html|package\.json|package-lock\.json|tsconfig\.json|vite\.config\.ts)$|app/(public|src|src-tauri)/|packaging/)'; then
+              echo "::notice::This push also changes the app: its release sends the extension."
+              ship=false
+            fi
+          fi
+          if [ "$ship" = true ]; then
+            ship=$(bash .github/extension-changed.sh "$GITHUB_SHA")
+            firefox=$(bash .github/extension-changed.sh "$GITHUB_SHA" browser/manifest.firefox.json)
+          else
+            firefox=false
+          fi
+          out chrome "$ship"; out edge "$ship"; out firefox "$firefox"
+
+      - name: Test and package
+        if: steps.plan.outputs.chrome == 'true' || steps.plan.outputs.edge == 'true' || steps.plan.outputs.firefox == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          for t in browser/test/*.test.js; do node "$t" || exit 1; done
+          mkdir -p out
+          bash browser/package.sh "$VERSION" out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.chrome == 'true' || steps.plan.outputs.edge == 'true' || steps.plan.outputs.firefox == 'true'
+        with:
+          name: extension
+          path: out/
+          retention-days: 30
+
+  chrome:
+    needs: package
+    if: needs.package.outputs.chrome == 'true'
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.package.outputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension
+          path: ${{ runner.temp }}
+
+      - name: Sign
+        id: sign
+        env:
+          CRX_KEY: ${{ secrets.CWS_CRX_PRIVATE_KEY }}
+        run: |
+          if [ -z "$CRX_KEY" ]; then
+            echo "::notice::Chrome Web Store skipped: the CWS_CRX_PRIVATE_KEY secret isn't set."
+            exit 0
+          fi
+          key="$RUNNER_TEMP/crx-key/key.pem"
+          (umask 077; mkdir -p "$(dirname "$key")"; printf '%s\n' "$CRX_KEY" > "$key")
+          trap 'rm -rf "$RUNNER_TEMP/crx-key"' EXIT
+          CRX_KEY_FILE="$key" bash browser/store/sign-crx.sh \
+            "$RUNNER_TEMP/keylo-$VERSION-browser-chrome-store.zip" "$RUNNER_TEMP"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload and publish
+        if: steps.sign.outputs.signed == 'true'
+        env:
+          CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          ITEM_ID: ${{ vars.CWS_ITEM_ID }}
+        run: |
+          if [ -z "$CLIENT_ID" ] || [ -z "$CLIENT_SECRET" ] || [ -z "$REFRESH_TOKEN" ] || [ -z "$PUBLISHER_ID" ] || [ -z "$ITEM_ID" ]; then
+            echo "::notice::Chrome Web Store skipped: its secrets or the CWS_ITEM_ID variable aren't set."
+            exit 0
+          fi
+          [[ "$ITEM_ID" =~ ^[a-p]{32}$ ]] || { echo "::error::CWS_ITEM_ID isn't an extension id"; exit 1; }
+          token=$(curl -fsS https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=$CLIENT_ID" --data-urlencode "client_secret=$CLIENT_SECRET" \
+            --data-urlencode "refresh_token=$REFRESH_TOKEN" --data-urlencode grant_type=refresh_token | jq -r .access_token)
+          echo "::add-mask::$token"
+          item="publishers/$PUBLISHER_ID/items/$ITEM_ID"
+          # Verified uploads: the signed CRX, never the zip (the store would refuse it).
+          curl -fsS -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/octet-stream" \
+            --data-binary "@$RUNNER_TEMP/keylo-$VERSION-browser-chrome-store.crx" \
+            "https://chromewebstore.googleapis.com/upload/v2/$item:upload" | jq .
+          curl -fsS -X POST -H "Authorization: Bearer $token" \
+            "https://chromewebstore.googleapis.com/v2/$item:publish" | jq .
+
+  edge:
+    needs: package
+    if: needs.package.outputs.edge == 'true'
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension
+          path: ${{ runner.temp }}
+
+      - name: Upload and publish
+        env:
+          CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
+          API_KEY: ${{ secrets.EDGE_API_KEY }}
+          PRODUCT_ID: ${{ vars.EDGE_PRODUCT_ID }}
+        run: |
+          if [ -z "$CLIENT_ID" ] || [ -z "$API_KEY" ] || [ -z "$PRODUCT_ID" ]; then
+            echo "::notice::Edge Add-ons skipped: its secrets or the EDGE_PRODUCT_ID variable aren't set."
+            exit 0
+          fi
+          [[ "$PRODUCT_ID" =~ ^[0-9A-Za-z-]+$ ]] || { echo "::error::EDGE_PRODUCT_ID isn't a product id"; exit 1; }
+          api="https://api.addons.microsoftedge.microsoft.com/v1/products/$PRODUCT_ID/submissions"
+          auth=(-H "Authorization: ApiKey $API_KEY" -H "X-ClientID: $CLIENT_ID")
+          # Each call answers 202 with the operation to check in its Location header.
+          operation() { sed -n 's/^location: *//Ip' "$1" | tr -d '\r' | sed 's#.*/##'; }
+          wait_for() {
+            for _ in $(seq 60); do
+              status=$(curl -fsS "${auth[@]}" "$1" | jq -r .status)
+              case "$status" in
+                Succeeded) return 0 ;;
+                Failed) curl -fsS "${auth[@]}" "$1" | jq .; return 1 ;;
+              esac
+              sleep 10
+            done
+            echo "::error::Edge Add-ons didn't finish in time"; return 1
+          }
+          curl -fsS -D "$RUNNER_TEMP/upload.h" -o /dev/null -X POST "${auth[@]}" -H "Content-Type: application/zip" \
+            --data-binary "@$RUNNER_TEMP/keylo-$VERSION-browser-chrome-store.zip" "$api/draft/package"
+          wait_for "$api/draft/package/operations/$(operation "$RUNNER_TEMP/upload.h")"
+          curl -fsS -D "$RUNNER_TEMP/publish.h" -o /dev/null -X POST "${auth[@]}" -H "Content-Type: application/json" \
+            -d "$(jq -n --arg v "$VERSION" '{notes: ("Keylo " + $v + " from github.com/tulde23/keylo")}')" "$api"
+          wait_for "$api/operations/$(operation "$RUNNER_TEMP/publish.h")"
+
+  firefox:
+    needs: package
+    if: needs.package.outputs.firefox == 'true'
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 20
+    permissions:
+      contents: write # the signed .xpi on the app release (unlisted channel)
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension
+          path: ${{ runner.temp }}/out
+
+      - name: Firefox Add-ons
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          AMO_CHANNEL: ${{ vars.AMO_CHANNEL }}
+          RELEASE: ${{ needs.package.outputs.release }}
+          GH_TOKEN: ${{ github.token }}
+          WEB_EXT_VERSION: 10.10.0
+          # Like npm ci here: no package's install script runs.
+          npm_config_ignore_scripts: 'true'
+        run: |
+          if [ -z "$WEB_EXT_API_KEY" ] || [ -z "$WEB_EXT_API_SECRET" ]; then
+            echo "::notice::Firefox Add-ons skipped: AMO_JWT_ISSUER and AMO_JWT_SECRET aren't set."
+            exit 0
+          fi
+          channel="${AMO_CHANNEL:-listed}"
+          case "$channel" in listed|unlisted) ;; *) echo "::error::AMO_CHANNEL must be listed or unlisted"; exit 1 ;; esac
+          if [ "$channel" = unlisted ] && [ "$RELEASE" != true ]; then
+            echo "::notice::Firefox Add-ons skipped: the unlisted channel goes out with app releases."
+            exit 0
+          fi
+          src="$RUNNER_TEMP/firefox"
+          mkdir -p "$src" "$RUNNER_TEMP/signed"
+          unzip -q "$RUNNER_TEMP/out/keylo-$VERSION-browser-firefox.zip" -d "$src"
+          if [ "$channel" = listed ]; then wait=0; else wait=900000; fi
+          npx --yes "web-ext@$WEB_EXT_VERSION" sign --channel "$channel" --approval-timeout "$wait" \
+            --source-dir "$src" --artifacts-dir "$RUNNER_TEMP/signed"
+          if [ "$channel" = unlisted ]; then
+            set -- "$RUNNER_TEMP"/signed/*.xpi
+            [ -f "$1" ] || { echo "::error::Mozilla didn't return a signed .xpi"; exit 1; }
+            cp "$1" "$RUNNER_TEMP/keylo-$VERSION-browser-firefox.xpi"
+            gh release upload "v$VERSION" "$RUNNER_TEMP/keylo-$VERSION-browser-firefox.xpi" --repo "$GITHUB_REPOSITORY" --clobber
+          fi
+
+  # Marks the commit the stores now have, for .github/extension-changed.sh: only for a change to
+  # the extension alone (an app release has its own tag), and only once every store it went to took
+  # it. Otherwise the next run, or the next app release, sends it again.
+  tag:
+    needs: [package, chrome, edge, firefox]
+    if: >-
+      always() && needs.package.result == 'success' && needs.package.outputs.release == 'false'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+      && (needs.chrome.result == 'success' || needs.edge.result == 'success' || needs.firefox.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # the tag
+    steps:
+      - name: Tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+          COMMIT: ${{ needs.package.outputs.commit }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/extension-v$VERSION" -f "sha=$COMMIT"

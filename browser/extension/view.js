@@ -76,21 +76,53 @@ const keyloView = (() => {
 
   // Clickjacking: a page could make the popover invisible or cover it and trick a click. Chrome
   // reports whether this frame is actually visible (IntersectionObserver v2); act only when it is.
+  //
+  // Every click asks Chrome afresh. A watcher's last answer can go stale both ways: Chrome reports
+  // "not visible" while something hides the page (a Windows Hello prompt over the browser, another
+  // tab) and doesn't always say "visible" once it's back; and a cover the page adds later isn't
+  // always reported before the click lands.
   let visible = true;
+  let tracking = false;
+  /** A fresh answer from Chrome: is this frame visible now? `null` where it can't tell. */
+  function visibleNow() {
+    return new Promise((done) => {
+      try {
+        const io = new IntersectionObserver((entries) => {
+          io.disconnect();
+          const last = entries[entries.length - 1];
+          done(typeof last.isVisible === "boolean" ? last.isVisible : null);
+        }, { trackVisibility: true, delay: 100 });
+        io.observe(document.documentElement);
+        setTimeout(() => { io.disconnect(); done(null); }, 1000);
+      } catch {
+        done(null);
+      }
+    });
+  }
   function watchVisibility() {
     if (ctx !== "menu") return;
     try {
       const io = new IntersectionObserver((entries) => {
         const last = entries[entries.length - 1];
-        if (typeof last.isVisible === "boolean") visible = last.isVisible;
+        if (typeof last.isVisible === "boolean") { visible = last.isVisible; tracking = true; }
       }, { trackVisibility: true, delay: 100 });
       io.observe(document.documentElement);
+      // Back from behind another window or tab: ask again rather than keep the old answer.
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState !== "visible") return;
+        io.unobserve(document.documentElement);
+        io.observe(document.documentElement);
+      });
     } catch {
       // Not supported (Firefox): rely on the other checks.
     }
   }
-  function allowed(e) {
+  async function allowed(e) {
     if (e && !e.isTrusted) return false;
+    if (tracking) {
+      const now = await visibleNow();
+      if (now !== null) visible = now;
+    }
     if (!visible) {
       say("Keylo's popover is covered or hidden on this page, so it won't act. Use the toolbar button instead.", true);
       return false;
@@ -293,7 +325,7 @@ const keyloView = (() => {
     footer();
     const unlock = el("button", { className: "btn wide", type: "button", textContent: `Unlock with ${verifier || verifierName()}` });
     unlock.onclick = async (e) => {
-      if (!allowed(e)) return;
+      if (!(await allowed(e))) return;
       unlock.disabled = true;
       say("The prompt appears in Keylo, not on this page.");
       try {
@@ -369,8 +401,8 @@ const keyloView = (() => {
     header("Link this browser");
     banner();
     footer();
-    const start = (e) => {
-      if (!allowed(e)) return;
+    const start = async (e) => {
+      if (!(await allowed(e))) return;
       say("");
       send("link-start").catch((err) => say(err.message, true));
     };
@@ -399,7 +431,7 @@ const keyloView = (() => {
   }
 
   async function openKeylo(e) {
-    if (e && !allowed(e)) return;
+    if (e && !(await allowed(e))) return;
     say("Starting Keylo…");
     try {
       await send("open");
@@ -499,7 +531,7 @@ const keyloView = (() => {
   }
 
   async function fill(login, e, consent, frame) {
-    if (busy || !allowed(e)) return;
+    if (busy || !(await allowed(e)) || busy) return;
     if (login.blocked && !consent) {
       say(page.warning.consentable ? "Keylo won't fill this page unless you choose Fill anyway… and approve it in Keylo." : page.warning.message, true);
       return;
@@ -548,7 +580,7 @@ const keyloView = (() => {
 
   /** On a flagged page: Keylo's window asks you (with your identity check), then it fills. */
   async function fillAnyway(login, e) {
-    if (busy || !allowed(e)) return;
+    if (busy || !(await allowed(e)) || busy) return;
     say(`Keylo is asking you in its window. Confirm with ${verifierName()} there.`);
     try {
       busy = true;
@@ -600,7 +632,7 @@ const keyloView = (() => {
   }
 
   async function copy(login, which, e, consent) {
-    if (busy || !allowed(e)) return;
+    if (busy || !(await allowed(e)) || busy) return;
     busy = true;
     say(which === "password" ? `Copying… confirm in Keylo if it asks.` : "");
     try {
@@ -688,7 +720,7 @@ const keyloView = (() => {
   let suggestExtra = null; // a row of buttons that shows after filling (Unlock and save)
 
   async function useIt(e, btn, consent) {
-    if (busy || !suggestion || !allowed(e)) return;
+    if (busy || !suggestion || !(await allowed(e)) || busy) return;
     busy = true;
     btn.disabled = true;
     say("Saving to Keylo, then filling…");
@@ -709,7 +741,7 @@ const keyloView = (() => {
       say(r.draftLocked ? "Filled, but Keylo is locked, so it isn't saved yet. Unlock and save it, or copy it now." : `Filled, but Keylo couldn't save it${r.draftError ? `: ${r.draftError}` : "."} Copy it now so you don't lose it.`, true);
       if (r.draftLocked && suggestExtra) {
         const save = button("Unlock and save", async (ev) => {
-          if (!allowed(ev)) return;
+          if (!(await allowed(ev))) return;
           save.disabled = true;
           say("The prompt appears in Keylo, not on this page.");
           try {
@@ -735,7 +767,7 @@ const keyloView = (() => {
   }
 
   async function copyText(e) {
-    if (!suggestion || !allowed(e)) return;
+    if (!suggestion || !(await allowed(e))) return;
     try {
       const r = await send("copy-text", { text: suggestion.password });
       say(`Copied. Keylo clears the clipboard in ${r.seconds || 30} seconds.`);
@@ -766,7 +798,7 @@ const keyloView = (() => {
 
   /** Signs in with a passkey: from Keylo's window ("passkey-get") or a field's popover ("passkey-use"). */
   async function usePasskey(p, e, action) {
-    if (busy || !allowed(e)) return;
+    if (busy || !(await allowed(e)) || busy) return;
     busy = true;
     const done = waiting({ name: p.name });
     try {
@@ -783,7 +815,7 @@ const keyloView = (() => {
 
   const otherButton = () => el("button", { className: "btn2 wide", type: "button", textContent: "Use another option",
     title: "The browser's own passkey window: this device, a phone, or a security key",
-    onclick: (e) => { if (allowed(e)) send("passkey-other").catch((err) => say(err.message, true)); } });
+    onclick: async (e) => { if (await allowed(e)) send("passkey-other").catch((err) => say(err.message, true)); } });
 
   function showPasskeyCreate() {
     page = { site: pk.site, verifier: pk.verifier };
@@ -795,7 +827,7 @@ const keyloView = (() => {
     const other = otherButton();
     const cancel = button("Cancel", closeWindow, "btn2 wide");
     save.onclick = async (e) => {
-      if (busy || !allowed(e)) return;
+      if (busy || !(await allowed(e)) || busy) return;
       busy = true;
       save.disabled = true;
       say(`Confirm with ${verifierName()} in Keylo…`);
@@ -892,7 +924,7 @@ const keyloView = (() => {
     const later = button("Not now", () => send("save-dismiss").catch(() => {}), "btn2 wide");
     const never = button("Never for this site", (e) => neverHere(e), "btn2 wide");
     go.onclick = async (e) => {
-      if (busy || !allowed(e)) return;
+      if (busy || !(await allowed(e)) || busy) return;
       busy = true;
       go.disabled = true;
       say(o.locked ? "The prompt appears in Keylo, not on this page." : "");
@@ -918,7 +950,7 @@ const keyloView = (() => {
 
   /** "Never for this site": says so, with Undo, then closes. Settings (⋯ in the toolbar popup) lists these sites. */
   async function neverHere(e) {
-    if (busy || !allowed(e)) return;
+    if (busy || !(await allowed(e)) || busy) return;
     let site = "";
     try {
       site = (await send("save-never")).site || (page && page.site) || "";
@@ -929,7 +961,7 @@ const keyloView = (() => {
     footer();
     const closeSoon = setTimeout(() => send("save-dismiss").catch(() => {}), 8000);
     const undo = button("Undo", async (ev) => {
-      if (!allowed(ev)) return;
+      if (!(await allowed(ev))) return;
       clearTimeout(closeSoon);
       undo.disabled = true;
       await send("save-never-undo", { site }).catch(() => {});
@@ -953,7 +985,7 @@ const keyloView = (() => {
     }
     for (const site of never) {
       const remove = button("Remove", async (e) => {
-        if (!allowed(e)) return;
+        if (!(await allowed(e))) return;
         remove.disabled = true;
         try {
           await send("never-forget", { site });

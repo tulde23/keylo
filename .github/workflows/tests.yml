@@ -9,6 +9,8 @@
 #              or push runs macOS only when it changes Rust code or the Mac packaging (see `scope`);
 #              a run by hand always includes it.
 #              Linux is the oldest Ubuntu we support, the one release.yml builds on.
+#              A change only to the browser extension, the site, docs/ or Markdown skips the rust
+#              and phone jobs: none of it is built from Rust (see `scope`).
 #   phone      the phone crate (crates/keylo-ffi, its own workspace) on Linux
 #   app        the desktop app's front end: type check and production build; the browser extension's
 #              tests
@@ -30,7 +32,8 @@ concurrency:
 
 jobs:
   # Which systems the rust job runs on. Windows and Linux always; macOS on a run by hand, or when the
-  # pull request changes Rust code, the lockfile or the Mac packaging.
+  # pull request changes Rust code, the lockfile or the Mac packaging. None of them (nor the phone
+  # crate) when it changes only the browser extension, the site, docs/ or Markdown.
   scope:
     runs-on: ubuntu-24.04
     permissions:
@@ -38,6 +41,7 @@ jobs:
       pull-requests: read # list the pull request's changed files
     outputs:
       matrix: ${{ steps.scope.outputs.matrix }}
+      rust: ${{ steps.scope.outputs.rust }}
     steps:
       - id: scope
         env:
@@ -48,6 +52,7 @@ jobs:
           AFTER: ${{ github.sha }}
         run: |
           mac=true
+          rust=true
           files=
           if [ "$EVENT" = pull_request ]; then
             files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
@@ -57,6 +62,9 @@ jobs:
             files=crates/
           fi
           if [ "$EVENT" != workflow_dispatch ]; then
+            if ! printf '%s\n' "$files" | grep -vqE '^(browser|site|docs)/|\.md$'; then
+              rust=false
+            fi
             if ! printf '%s\n' "$files" | grep -qE '^(crates/|app/src-tauri/|Cargo\.(toml|lock)$|build-version\.rs$|packaging/macos/|\.github/workflows/tests\.yml$)'; then
               mac=false
             fi
@@ -69,11 +77,13 @@ jobs:
             {"os":"macos","runner":"keylo-mac","crates":"-p keylo-core -p keylo-platform -p keylo-cli"}'
           fi
           echo "matrix=$(echo "{\"include\":$include]}" | jq -c .)" >> "$GITHUB_OUTPUT"
-          echo "macOS: $mac"
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "Rust: $rust, macOS: $mac"
 
   rust:
     name: rust (${{ matrix.os }})
     needs: scope
+    if: needs.scope.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
@@ -123,6 +133,8 @@ jobs:
         run: bash packaging/macos/safari/build.sh "${CARGO_TARGET_DIR:-target}/safari" 0.0.0 -
 
   phone:
+    needs: scope
+    if: needs.scope.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

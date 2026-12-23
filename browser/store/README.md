@@ -104,7 +104,7 @@ signature that verifies, and prints where `keylo-<v>-browser-chrome-store.crx` i
 packages this checkout first.
 
 Releases are signed in GitHub too: the same key is the `CWS_CRX_PRIVATE_KEY` secret in the
-**release** environment, where the app's own update-signing key already lives. `browser-stores.yml`
+**release** environment, where the app's own update-signing key already lives. `browser-extension.yml`
 writes it to a private file, signs with `CRX_KEY_FILE=… sign-crx.sh` (OpenSSL, no browser), runs the
 same check, uploads the `.crx`, and deletes the key file. A stolen Google account or API token alone
 still can't publish a version; that takes the release environment's secrets as well.
@@ -152,8 +152,8 @@ still can't publish a version; that takes the release environment's secrets as w
 1. On AMO, **Tools → Manage API Keys**, generate a key.
 2. In GitHub, **Settings → Environments → release → Environment secrets**, add
    `AMO_JWT_ISSUER` (the "JWT issuer") and `AMO_JWT_SECRET` (the "JWT secret").
-3. Each release whose extension changed is then sent to AMO for review (`release.yml`, step
-   **Firefox Add-ons**). It never stops a release if AMO fails.
+3. Each extension change is then sent to AMO for review (`browser-extension.yml`, job
+   **firefox**), with an app release or on its own. A failure there never undoes a release.
 4. Optional: set the repository variable `AMO_CHANNEL` to `unlisted` to have Mozilla sign each
    release for download from GitHub (`keylo-<v>-browser-firefox.xpi`) instead. Versions are unique
    across both channels, so pick one.
@@ -164,10 +164,16 @@ still can't publish a version; that takes the release environment's secrets as w
    (or a `keylo.dev/download/` redirect in `site/public/_redirects`), and in
    `site/src/content/docs/docs/browser-extension.md` and `install.md` replace "coming soon" with
    the store links.
-2. **Updates to the Chrome Web Store and Edge.** Automatic: release.yml runs
-   `.github/workflows/browser-stores.yml` after each release whose `browser/extension/` changed,
-   and it submits the new version to both stores for review. Run it by hand (Actions →
-   browser-stores → Run workflow) to resend a release. It needs, in the **release** environment:
+2. **Updates to all three stores.** Automatic, through `.github/workflows/browser-extension.yml`:
+   - A push to main that changes only the extension doesn't build the app. It's packaged as
+     `<latest release>.<run>` (like 2.5.153.4), sent to the Chrome Web Store, Edge Add-ons and
+     Firefox Add-ons, and the commit is tagged `extension-v<version>` so it isn't sent again
+     (`.github/extension-changed.sh`).
+   - An app release whose `browser/extension/` changed starts it with the release's version.
+   - Run it by hand (Actions → browser-extension → Run workflow) with a version and its commit to
+     resend a release.
+
+   Safari's copy updates with the Mac app. The workflow needs, in the **release** environment:
    - Chrome: secret `CWS_CRX_PRIVATE_KEY` (the signing key above); an OAuth client in Google Cloud
      with the Chrome Web Store API turned on, and a refresh token for the
      `https://www.googleapis.com/auth/chromewebstore` scope: secrets `CWS_CLIENT_ID`,
