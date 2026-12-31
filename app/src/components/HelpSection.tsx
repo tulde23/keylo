@@ -90,7 +90,7 @@ export default function HelpSection({ info, onGo }: { info: AppInfo; onGo?: (tab
           body: <>
             <p>Without one, your {account} alone protects the vault. A master passphrase adds a second lock that other code running
               as you can't get past.</p>
-            <p>Once it's set, you can unlock with {v} instead of typing it. The passphrase stays your way back in.</p>
+            <p>Once it's set, you can unlock with {v} or a security key (like a YubiKey) instead of typing it. The passphrase stays your way back in.</p>
           </>,
           go: { tab: "general", label: "Passphrase & unlock" },
         },

@@ -420,6 +420,15 @@ pub(crate) fn lock() {
     }
 }
 
+/// The Keychain vault, for unlocking with a security key (security_key.rs). Not the headless file
+/// vault, which has its own passphrase and no slots.
+pub(crate) fn desktop_vault() -> Result<&'static SqliteVault> {
+    if file_vault().is_some() {
+        bail!("Security keys need a desktop session; they aren't available for the headless vault file.");
+    }
+    Ok(vault())
+}
+
 /// Whether a master passphrase is set on the Keychain vault. The headless file vault unlocks through
 /// its own passphrase (`unlock_store`), not this optional layer, so it reports false here.
 pub(crate) fn has_passphrase() -> Result<bool> {

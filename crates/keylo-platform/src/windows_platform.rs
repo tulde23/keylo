@@ -72,6 +72,11 @@ pub(crate) fn vault_path() -> Option<std::path::PathBuf> {
     VAULT.get().map(|v| v.path().to_path_buf())
 }
 
+/// The vault, for unlocking with a security key (security_key.rs).
+pub(crate) fn desktop_vault() -> Result<&'static SqliteVault> {
+    VAULT.get().copied().ok_or_else(|| Error::msg("Keylo's vault isn't ready."))
+}
+
 pub(crate) fn has_passphrase() -> Result<bool> {
     match VAULT.get() {
         Some(v) => v.has_passphrase(),

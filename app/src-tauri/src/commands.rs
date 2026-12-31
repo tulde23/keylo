@@ -334,6 +334,57 @@ pub async fn vault_unlock_hello(state: State<'_, AppState>) -> Res<()> {
     Ok(())
 }
 
+/// Whether a security key can unlock the vault here (Windows 11 22H2+, or macOS), and whether Keylo
+/// asks for its PIN (macOS) or Windows does.
+#[tauri::command]
+pub async fn security_key_support() -> Res<keylo_platform::SecurityKeySupport> {
+    Ok(keylo_platform::security_key_support())
+}
+
+/// The security keys that unlock the vault (Settings, and the lock screen's "Use a security key").
+#[tauri::command]
+pub async fn vault_security_keys() -> Res<Vec<keylo_platform::SecurityKeyInfo>> {
+    tauri::async_runtime::spawn_blocking(keylo_platform::vault_security_keys).await.map_err(|e| e.to_string())?.map_err(err)
+}
+
+/// Adds a security key that unlocks the vault. It changes how the vault opens, so it asks for the
+/// identity check first; then the key itself (its PIN, and two touches). The vault must be unlocked.
+#[tauri::command]
+pub async fn add_vault_security_key(window: WebviewWindow, name: String, pin: Option<String>) -> Res<keylo_platform::SecurityKeyInfo> {
+    confirm(&window, "Keylo: add a security key").await?;
+    let _turn = PROMPT.lock().await;
+    let hwnd = owner(&window);
+    let pin = pin.map(Zeroizing::new);
+    tauri::async_runtime::spawn_blocking(move || keylo_platform::add_vault_security_key(hwnd, &name, None, pin.as_ref().map(|p| p.as_str())))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(err)
+}
+
+/// Removes a security key from the vault (after the identity check).
+#[tauri::command]
+pub async fn remove_vault_security_key(window: WebviewWindow, id: String) -> Res<bool> {
+    confirm(&window, "Keylo: remove a security key").await?;
+    keylo_platform::remove_vault_security_key(&id).map_err(err)
+}
+
+/// Opens a master-passphrase vault with a security key instead of typing the passphrase. The key's
+/// PIN and touch prove presence, so this opens the app's identity gate too, as the passphrase does.
+#[tauri::command]
+pub async fn vault_unlock_security_key(window: WebviewWindow, state: State<'_, AppState>, pin: Option<String>) -> Res<keylo_platform::SecurityKeyInfo> {
+    let used = {
+        let _turn = PROMPT.lock().await;
+        let hwnd = owner(&window);
+        let pin = pin.map(Zeroizing::new);
+        tauri::async_runtime::spawn_blocking(move || keylo_platform::unlock_vault_security_key(hwnd, pin.as_ref().map(|p| p.as_str())))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(err)?
+    };
+    state.gate.lock().unwrap().mark_verified().map_err(err)?;
+    Ok(used)
+}
+
 /// User activity: slides the session so it lasts while someone is at the keyboard.
 #[tauri::command]
 pub async fn touch(state: State<'_, AppState>) -> Res<()> {

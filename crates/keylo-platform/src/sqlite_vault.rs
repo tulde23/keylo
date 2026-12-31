@@ -57,6 +57,56 @@ const GUARD_AAD: &[u8] = b"keylo:vault:guard:v1";
 /// AAD for the optional "unlock with Windows Hello" wrap (meta `hello`): the vault key sealed under a
 /// key the Hello-protected TPM credential derives. Sits beside the passphrase, never replacing it.
 const HELLO_AAD: &[u8] = b"keylo:vault:hello:v1";
+/// AAD prefix for a security-key wrap (meta `security_keys`), followed by the slot's id, so a wrap
+/// can't be moved to another slot.
+const SECURITY_KEY_AAD: &str = "keylo:vault:security-key:v1:";
+/// The most security keys one vault takes (a main key and spares).
+pub(crate) const MAX_SECURITY_KEYS: usize = 5;
+
+/// One "unlock with a security key" slot: a FIDO2 credential on a hardware key, and the vault key
+/// sealed under a key derived from that credential's hmac-secret (PRF) output for `prf_input`. Stored
+/// in the vault's meta (`security_keys`, the list as JSON, protected by the OS key). Nothing here is
+/// secret on its own: the output needs the hardware key, its PIN and a touch.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SecurityKeySlot {
+    /// Random, names the slot (and binds its wrap).
+    pub id: String,
+    /// What the person called the key ("Blue YubiKey").
+    pub name: String,
+    /// When it was added (RFC 3339).
+    pub created: String,
+    /// The relying party the credential was made for.
+    pub rp_id: String,
+    /// The credential's id on the key (base64).
+    pub credential_id: String,
+    /// The PRF input (base64, 32 random bytes): the key's hmac-secret salt is SHA-256("WebAuthn
+    /// PRF" || 0x00 || this), as a browser would compute it.
+    pub prf_input: String,
+    /// The vault key sealed (AES-256-GCM) under the slot's key (base64). Empty while being made.
+    #[serde(default)]
+    pub wrapped: String,
+}
+
+impl SecurityKeySlot {
+    pub(crate) fn credential(&self) -> Result<Vec<u8>> {
+        b64(&self.credential_id)
+    }
+
+    pub(crate) fn prf_input(&self) -> Result<[u8; 32]> {
+        b64(&self.prf_input)?.try_into().map_err(|_| Error::msg("A security key slot in the vault is damaged."))
+    }
+}
+
+fn b64(s: &str) -> Result<Vec<u8>> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(s).map_err(|_| Error::msg("A security key slot in the vault is damaged."))
+}
+
+fn to_b64(b: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(b)
+}
 
 /// Keeps the vault key safe with the operating system, so the vault opens for this user only.
 pub trait OsKey: Send + Sync {
@@ -593,6 +643,7 @@ impl SqliteVault {
         }
         // Removing: the same vault key, now protected by the OS key alone.
         let had_hello = self.has_hello()?;
+        let had_keys = self.security_keys().map(|k| k.len()).unwrap_or(0);
         let vault_key = if self.has_passphrase()? {
             let cur = current.ok_or_else(|| Error::msg("A master passphrase is set; give the current one to remove it."))?;
             self.unwrap_with(cur)?
@@ -612,12 +663,13 @@ impl SqliteVault {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
         tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('key', ?1)", [new_stored]).map_err(db_err)?;
         tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('guard', ?1)", [b"none".to_vec()]).map_err(db_err)?;
-        // The Hello wrap sits on top of the passphrase; removing the passphrase removes it too.
-        tx.execute("DELETE FROM meta WHERE key IN ('kdf', 'kdf_salt', 'hello', 'hello_tpm')", []).map_err(db_err)?;
+        // The Hello and security-key wraps sit on top of the passphrase; removing the passphrase
+        // removes them too.
+        tx.execute("DELETE FROM meta WHERE key IN ('kdf', 'kdf_salt', 'hello', 'hello_tpm', 'security_keys')", []).map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         // The passphrase is gone, so the shared session goes too; other processes open with the OS key.
         let _ = std::fs::remove_file(self.session_path());
-        Ok(RotateReport { hello_removed: had_hello })
+        Ok(RotateReport { hello_removed: had_hello, security_keys_removed: had_keys })
     }
 
     /// The vault key from the wrapped key in the file and the passphrase `passphrase` (which must be
@@ -718,6 +770,11 @@ impl SqliteVault {
             store_row(&tx, &new_keys, &r.id, &d, &value)?;
         }
         let hello_removed = !meta_value(&tx, "hello")?.is_empty();
+        // A list that can't be read still goes; count it as one key so the caller says so.
+        let security_keys_removed = match meta_value(&tx, "security_keys")? {
+            v if v.is_empty() => 0,
+            _ => self.read_slots(&tx).map(|s| s.len()).unwrap_or(1),
+        };
         tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('key', ?1)", [new_stored.clone()]).map_err(db_err)?;
         match &kdf {
             None => {
@@ -730,8 +787,9 @@ impl SqliteVault {
                 tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('kdf_salt', ?1)", [kdf.salt.clone()]).map_err(db_err)?;
             }
         }
-        // The Hello / Touch ID wrap sealed the old key: it can't open the new one, so it goes.
-        tx.execute("DELETE FROM meta WHERE key IN ('hello', 'hello_tpm')", []).map_err(db_err)?;
+        // The Hello / Touch ID and security-key wraps sealed the old key: they can't open the new
+        // one, so they go.
+        tx.execute("DELETE FROM meta WHERE key IN ('hello', 'hello_tpm', 'security_keys')", []).map_err(db_err)?;
         // Signed with the new MAC key; the counter carries on from where it was (never reset), so the
         // rotated vault is never older than a copy taken before it.
         sign_state(&tx, &new_keys.mac)?;
@@ -747,7 +805,7 @@ impl SqliteVault {
         let _ = conn.execute_batch("VACUUM");
         let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
         *g = Some(Opened { conn, keys: new_keys, stored: new_stored });
-        Ok((RotateReport { hello_removed }, new_key))
+        Ok((RotateReport { hello_removed, security_keys_removed }, new_key))
     }
 
     /// Whether an "unlock with Windows Hello" wrap is stored for this vault.
@@ -763,7 +821,7 @@ impl SqliteVault {
 
     /// The unlocked vault key right now, from the shared session or by opening with `passphrase`.
     #[cfg_attr(not(windows), allow(dead_code))]
-    fn vault_key_now(&self, passphrase: Option<&str>) -> Result<Zeroizing<Vec<u8>>> {
+    pub(crate) fn vault_key_now(&self, passphrase: Option<&str>) -> Result<Zeroizing<Vec<u8>>> {
         if let Some(k) = self.session_key()? {
             return Ok(k);
         }
@@ -845,13 +903,126 @@ impl SqliteVault {
             bail!("Keylo's vault is damaged: its key isn't valid.");
         }
         drop(conn);
-        self.write_session_key(&vault_key)?;
+        self.open_with_key(&vault_key)
+    }
+
+    /// Shares an unwrapped vault key with the other Keylo processes and opens the vault with it here.
+    fn open_with_key(&self, vault_key: &[u8]) -> Result<()> {
+        self.write_session_key(vault_key)?;
         let mut g = self.opened.lock().unwrap();
         self.drop_if_stale(&mut g);
         if g.is_none() {
             *g = Some(self.open(None)?);
         }
         Ok(())
+    }
+
+    // ---- unlock with a security key ----
+    //
+    // Like the Windows Hello wrap: another copy of the vault key, beside the passphrase, sealed under
+    // a key a hardware security key derives (its FIDO2 hmac-secret). One slot per key, so a spare
+    // can be added. They need a master passphrase, which stays the way back in when a key is lost,
+    // and they go whenever the vault key is replaced or the passphrase removed.
+
+    /// The security keys that can unlock this vault. Readable while it's locked (the unlock screen
+    /// needs the credentials to ask for).
+    pub(crate) fn security_keys(&self) -> Result<Vec<SecurityKeySlot>> {
+        if !self.path.is_file() {
+            return Ok(Vec::new());
+        }
+        let conn = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .map_err(|e| Error::msg(format!("Couldn't open Keylo's vault ({}): {e}", self.path.display())))?;
+        if !has_meta_table(&conn)? {
+            return Ok(Vec::new());
+        }
+        self.read_slots(&conn)
+    }
+
+    fn read_slots(&self, conn: &Connection) -> Result<Vec<SecurityKeySlot>> {
+        let stored = meta_value(conn, "security_keys")?;
+        if stored.is_empty() {
+            return Ok(Vec::new());
+        }
+        let plain = self.os_key.unprotect(&stored).map_err(|e| Error::msg(format!("Couldn't read the vault's security keys: {e}")))?;
+        serde_json::from_slice(&plain).map_err(|_| Error::msg("The vault's list of security keys is damaged."))
+    }
+
+    fn write_slots(&self, conn: &Connection, slots: &[SecurityKeySlot]) -> Result<()> {
+        if slots.is_empty() {
+            conn.execute("DELETE FROM meta WHERE key = 'security_keys'", []).map_err(db_err)?;
+        } else {
+            let json = serde_json::to_vec(slots).map_err(|e| Error::msg(e.to_string()))?;
+            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('security_keys', ?1)", [self.os_key.protect(&json)?]).map_err(db_err)?;
+        }
+        Ok(())
+    }
+
+    /// Adds a security-key slot: `slot` (its `wrapped` is filled in here) with the vault key sealed
+    /// under `kek`, the key the caller derived from the security key's output. Needs a master
+    /// passphrase, and the vault unlocked (a live session) or `passphrase`. Refuses a credential that's
+    /// already a slot, and more than [`MAX_SECURITY_KEYS`].
+    pub(crate) fn add_security_key(&self, passphrase: Option<&str>, mut slot: SecurityKeySlot, kek: &[u8; 32]) -> Result<()> {
+        if !self.path.is_file() {
+            bail!("There's no Keylo vault yet.");
+        }
+        let mut conn = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .map_err(|e| Error::msg(format!("Couldn't open Keylo's vault ({}): {e}", self.path.display())))?;
+        conn.busy_timeout(Duration::from_secs(30)).map_err(db_err)?;
+        if meta_value(&conn, "guard")?.as_slice() != b"passphrase" {
+            bail!("Set a master passphrase first. A security key sits on top of it, so you can still open the vault with the passphrase if the key is ever lost.");
+        }
+        let vault_key = self.vault_key_now(passphrase)?;
+        if vault_key.len() != 32 {
+            bail!("Keylo's vault is damaged: its key isn't valid.");
+        }
+        let aad = format!("{SECURITY_KEY_AAD}{}", slot.id);
+        slot.wrapped = to_b64(&seal(&kek[..], &vault_key, aad.as_bytes())?);
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
+        let mut slots = self.read_slots(&tx)?;
+        if slots.len() >= MAX_SECURITY_KEYS {
+            bail!("This vault already has {MAX_SECURITY_KEYS} security keys. Remove one first.");
+        }
+        if slots.iter().any(|s| s.credential_id == slot.credential_id || s.id == slot.id) {
+            bail!("That security key is already set up for this vault.");
+        }
+        slots.push(slot);
+        self.write_slots(&tx, &slots)?;
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Removes the security key `id`. False when there was no such key.
+    pub(crate) fn remove_security_key(&self, id: &str) -> Result<bool> {
+        if !self.path.is_file() {
+            return Ok(false);
+        }
+        let mut conn = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .map_err(|e| Error::msg(format!("Couldn't open Keylo's vault ({}): {e}", self.path.display())))?;
+        conn.busy_timeout(Duration::from_secs(30)).map_err(db_err)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
+        let mut slots = self.read_slots(&tx)?;
+        let before = slots.len();
+        slots.retain(|s| s.id != id);
+        if slots.len() == before {
+            return Ok(false);
+        }
+        self.write_slots(&tx, &slots)?;
+        tx.commit().map_err(db_err)?;
+        Ok(true)
+    }
+
+    /// Unlocks with the security key in slot `id`, given `kek` (derived from that key's output, the
+    /// touch having happened in the caller). Caches the session so the CLI and MCP server follow,
+    /// exactly as a passphrase unlock does.
+    pub(crate) fn unlock_security_key(&self, id: &str, kek: &[u8; 32]) -> Result<()> {
+        let slot = self.security_keys()?.into_iter().find(|s| s.id == id).ok_or_else(|| Error::msg("That security key isn't set up for this vault."))?;
+        let aad = format!("{SECURITY_KEY_AAD}{}", slot.id);
+        let vault_key = open(&kek[..], &b64(&slot.wrapped)?, aad.as_bytes())
+            .ok_or_else(|| Error::msg("The security key didn't unlock the vault. It may have been reset; use your master passphrase."))?;
+        if vault_key.len() != 32 {
+            bail!("Keylo's vault is damaged: its key isn't valid.");
+        }
+        self.open_with_key(&vault_key)
     }
 
     fn session_path(&self) -> PathBuf {
@@ -1820,7 +1991,7 @@ mod tests {
         }
         let before_add = derived_key_of(&db, b"keylo:vault:mac-key:v1");
         // Adding a passphrase replaces the key too.
-        assert_eq!(v.change_passphrase(None, Some(PASS)).unwrap(), RotateReport { hello_removed: false });
+        assert_eq!(v.change_passphrase(None, Some(PASS)).unwrap(), RotateReport { hello_removed: false, security_keys_removed: 0 });
         let after_add = Connection::open(&db).unwrap();
         assert!(check_state(&after_add, &before_add).is_err(), "the old MAC key no longer verifies the vault");
         drop(after_add);
@@ -1828,7 +1999,7 @@ mod tests {
         assert!(v.has_hello().unwrap());
         // Changing it: the current passphrase is checked, then the key is replaced and Hello removed.
         assert!(v.change_passphrase(Some("not the passphrase"), Some(PASS2)).is_err());
-        assert_eq!(v.change_passphrase(Some(PASS), Some(PASS2)).unwrap(), RotateReport { hello_removed: true });
+        assert_eq!(v.change_passphrase(Some(PASS), Some(PASS2)).unwrap(), RotateReport { hello_removed: true, security_keys_removed: 0 });
         assert!(!v.has_hello().unwrap());
         assert_eq!(reads(&v, "Keylo:b"), inline(b"two"));
         let d = v.read_details("keylo:C").unwrap().unwrap();

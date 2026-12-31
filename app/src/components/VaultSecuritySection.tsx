@@ -4,6 +4,7 @@ import { api } from "../api";
 import type { Run } from "../App";
 import { BackupDialog } from "./BackupSection";
 import { PrintPassphraseButton } from "./PaperExport";
+import SecurityKeysSection from "./SecurityKeysSection";
 import { Modal, useToast } from "./ui";
 
 /**
@@ -101,6 +102,7 @@ export default function VaultSecuritySection({ run, platform, verifierName }: { 
           </div>
         </div>
       )}
+      {has && <SecurityKeysSection run={run} platform={platform} />}
       {nudge && (
         <div className="notice" style={{ marginTop: 16, display: "flex", gap: 10, alignItems: "flex-start" }}>
           <LifeBuoy size={18} style={{ flexShrink: 0, marginTop: 2 }} />
@@ -238,6 +240,7 @@ function PassphraseDialog({ mode, run, score, helloOn, verifier, onClose, onDone
         {mode === "remove" && <p className="muted small-text">The vault will open with your {"Windows"} account alone again.</p>}
         {score && <p className={`score-impact-line ${mode}`}>{impactText(mode, score, helloOn, verifier)}</p>}
         {needsNew && <p className="muted small-text">Without this passphrase the vault can't be opened on another machine. Keep it somewhere safe.</p>}
+        {mode !== "set" && <p className="muted small-text">{mode === "change" ? "Changing" : "Removing"} the passphrase turns off {verifier} unlock and security keys, if you use them. Set them up again afterward.</p>}
         <button type="submit" hidden />
       </form>
     </Modal>

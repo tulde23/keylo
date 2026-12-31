@@ -18,6 +18,9 @@ pub mod app_icons;
 // headless file vault stays in linux/vault.rs).
 #[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android", target_os = "ios"))]
 mod sqlite_vault;
+// Unlock with a security key (Windows: WebAuthn; macOS: USB with the `ctap` feature).
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+mod security_key;
 #[cfg(windows)]
 mod hello_key;
 #[cfg(windows)]
@@ -280,6 +283,8 @@ pub struct RotateReport {
     /// A Windows Hello / Touch ID unlock was on and has been removed: it wrapped the old key, so it
     /// has to be set up again.
     pub hello_removed: bool,
+    /// How many security keys were removed: they unlocked the old key, so they have to be added again.
+    pub security_keys_removed: usize,
 }
 
 /// Replaces the vault key (Windows/macOS) with a new random one, sealing every secret again under
@@ -294,8 +299,9 @@ pub fn rotate_vault_key(new_passphrase: &str) -> keylo_core::Result<RotateReport
         // Passphrase set and change replace the key; with no current passphrase given, the unlocked
         // key is used.
         let had_hello = vault_has_hello()?;
+        let had_keys = vault_security_keys().map(|k| k.len()).unwrap_or(0);
         set_vault_passphrase(None, Some(new_passphrase))?;
-        Ok(RotateReport { hello_removed: had_hello })
+        Ok(RotateReport { hello_removed: had_hello, security_keys_removed: had_keys })
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
@@ -374,6 +380,95 @@ pub fn hello_selftest() -> keylo_core::Result<String> {
     return macos::touchid_selftest();
     #[cfg(not(any(windows, target_os = "macos")))]
     keylo_core::bail!("A biometric unlock isn't available on this platform.")
+}
+
+/// A security key that unlocks the vault (Settings lists them; nothing here is secret).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecurityKeyInfo {
+    pub id: String,
+    /// What the person called it.
+    pub name: String,
+    /// When it was added (RFC 3339).
+    pub created: String,
+}
+
+/// Whether a security key can unlock the vault on this computer.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecurityKeySupport {
+    pub available: bool,
+    /// Keylo asks for the key's PIN itself (macOS); on Windows, Windows' own dialog does.
+    pub asks_for_pin: bool,
+    /// Why it isn't available, when it isn't (an older Windows, say).
+    pub reason: Option<String>,
+}
+
+/// Whether security keys can unlock the vault here: Windows 11 22H2 or later, or macOS with the app's
+/// USB support; not Linux (no master passphrase there), phones, or a headless vault file.
+pub fn security_key_support() -> SecurityKeySupport {
+    #[cfg(any(windows, target_os = "macos"))]
+    if desktop_vault().is_ok() {
+        return security_key::support();
+    }
+    SecurityKeySupport { available: false, asks_for_pin: false, reason: Some("Security keys unlock a vault with a master passphrase on Windows and macOS.".into()) }
+}
+
+/// The master-passphrase vault security keys work with (Windows, or macOS's Keychain vault).
+#[cfg(any(windows, target_os = "macos"))]
+fn desktop_vault() -> keylo_core::Result<&'static sqlite_vault::SqliteVault> {
+    #[cfg(windows)]
+    return windows_platform::desktop_vault();
+    #[cfg(target_os = "macos")]
+    return macos::desktop_vault();
+}
+
+/// The security keys that unlock the vault. Readable while it's locked.
+pub fn vault_security_keys() -> keylo_core::Result<Vec<SecurityKeyInfo>> {
+    #[cfg(any(windows, target_os = "macos"))]
+    return match desktop_vault() {
+        Ok(v) => security_key::list(v),
+        Err(_) => Ok(Vec::new()),
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Ok(Vec::new())
+}
+
+/// Adds a security key that unlocks the vault: asks for the key (its PIN, and two touches). `owner`
+/// is the window Windows' dialogs open over (0: the one in front); `pin` is the key's PIN where Keylo
+/// asks for it ([`SecurityKeySupport::asks_for_pin`]). Needs a master passphrase and the vault
+/// unlocked, or `passphrase`.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_variables))]
+pub fn add_vault_security_key(owner: isize, name: &str, passphrase: Option<&str>, pin: Option<&str>) -> keylo_core::Result<SecurityKeyInfo> {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let support = security_key::support();
+        if !support.available {
+            keylo_core::bail!("{}", support.reason.unwrap_or_else(|| "Security keys aren't available here.".into()));
+        }
+        return security_key::add(desktop_vault()?, &*security_key::authenticator(owner)?, name, passphrase, pin);
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    keylo_core::bail!("Security keys unlock a vault with a master passphrase on Windows and macOS.")
+}
+
+/// Removes a security key from the vault. False when there was none with that id.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_variables))]
+pub fn remove_vault_security_key(id: &str) -> keylo_core::Result<bool> {
+    #[cfg(any(windows, target_os = "macos"))]
+    return security_key::remove(desktop_vault()?, id);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    Ok(false)
+}
+
+/// Unlocks the vault with a security key (asks for the key: its PIN and a touch). Returns the key
+/// used. Caches the session for the CLI and MCP server, as a passphrase unlock does.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_variables))]
+pub fn unlock_vault_security_key(owner: isize, pin: Option<&str>) -> keylo_core::Result<SecurityKeyInfo> {
+    #[cfg(any(windows, target_os = "macos"))]
+    return security_key::unlock(desktop_vault()?, &*security_key::authenticator(owner)?, pin);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    keylo_core::bail!("Security keys unlock a vault with a master passphrase on Windows and macOS.")
 }
 
 /// Result of publishing a chosen subset of secrets into the headless vault file.
