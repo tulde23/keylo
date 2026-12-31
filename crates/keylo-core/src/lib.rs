@@ -28,6 +28,7 @@ pub mod desktop_run;
 pub mod diag;
 pub mod doctor;
 pub mod egress;
+pub mod email_alias;
 pub mod feedback;
 /// Entry points for the fuzz targets in fuzz/ (not an API).
 #[doc(hidden)]

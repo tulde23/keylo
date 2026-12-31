@@ -58,4 +58,18 @@ assert.deepEqual(f.nameParts("Passkeys/sub/site.example"), { leaf: "site.example
 assert.deepEqual(f.nameParts("localhost"), { leaf: "localhost", folder: "" });
 assert.deepEqual(f.nameParts(""), { leaf: "", folder: "" });
 
-console.log(`fields: ${cases.length + 15} checks passed`);
+// An email field, for a new email alias.
+const emails = [
+  [{ type: "email" }, true],
+  [{ type: "text", autocomplete: "email" }, true],
+  [{ type: "text", autocomplete: "section-signup email" }, true],
+  [{ type: "text", own: "user_email Email address" }, true],
+  [{ type: "text", own: "Confirm e-mail" }, true],
+  [{ type: "text", own: "username" }, false],
+  [{ type: "text", autocomplete: "username", own: "Username or email" }, false],
+  [{ type: "tel", own: "phone" }, false],
+  [{}, false],
+];
+for (const [d, want] of emails) assert.equal(f.isEmail(d), want, JSON.stringify(d));
+
+console.log(`fields: ${cases.length + emails.length + 15} checks passed`);

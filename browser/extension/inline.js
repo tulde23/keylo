@@ -150,11 +150,16 @@
   /** The form a field belongs to, or the shadow root or page it sits in. */
   const scopeOf = (el) => el.form || el.closest("form") || el.getRootNode();
 
-  /** A plain description of a password field for keyloFields.classify. */
-  function describe(el, all) {
+  /** A field's own name, id, placeholder, labels and aria-label, joined. */
+  function ownText(el) {
     const labels = [...(el.labels || [])].map(text).join(" ");
     const labelledBy = (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => id && el.getRootNode().getElementById?.(id)).map(text).join(" ");
-    const own = [el.name, el.id, el.placeholder, el.getAttribute("aria-label"), labels, labelledBy].filter(Boolean).join(" ");
+    return [el.name, el.id, el.placeholder, el.getAttribute("aria-label"), labels, labelledBy].filter(Boolean).join(" ");
+  }
+
+  /** A plain description of a password field for keyloFields.classify. */
+  function describe(el, all) {
+    const own = ownText(el);
     const scope = scopeOf(el);
     const inScope = all.filter((p) => scopeOf(p) === scope);
     const strongEls = scope.querySelectorAll ? [...scope.querySelectorAll('button, input[type="submit"], h1, h2, h3, [role="heading"], legend')].slice(0, 30) : [];
@@ -507,6 +512,34 @@
     return { ok: true, confirm: !!confirm };
   }
 
+  /**
+   * Fills a new email alias into the email field of `field`'s form (`field` itself when it's one), and
+   * its confirm field if it has one. With dryRun, only looks: whether there's an email field, and
+   * where the form is sent (for Keylo's check of the page).
+   */
+  function fillAlias(field, email, origin, dryRun) {
+    if (location.origin !== origin) return { ok: false, error: "The page changed before Keylo could fill it. Try again." };
+    if (navigator.webdriver) return { ok: false, error: "This browser is controlled by automation, so Keylo won't fill it." };
+    if (!field || !field.isConnected) return { ok: false, error: "Click in the sign-up form first, then try again." };
+    const isEmail = (e) => e instanceof HTMLInputElement && /^(email|text|)$/.test(e.type || "") && !isPassword(e) && typable(e)
+      && keyloFields.isEmail({ type: e.type, autocomplete: e.getAttribute("autocomplete") || "", own: ownText(e) });
+    const scope = scopeOf(field);
+    const found = isEmail(field) && usable(field) ? [field] : [];
+    for (const e of allInputs().filter(usable)) {
+      if (found.length < 2 && e !== field && scopeOf(e) === scope && isEmail(e)) found.push(e);
+    }
+    if (!found.length) return { ok: false, noEmail: true, error: "Keylo didn't find an email field in this form." };
+    const form = found[0].form;
+    const formActions = form
+      ? [form.action, ...[...form.querySelectorAll("button[formaction], input[formaction]")].map((b) => b.formAction)].filter((u) => /^https?:/i.test(u || ""))
+      : [];
+    if (dryRun) return { ok: true, formActions };
+    if (!email || email.length > 254) return { ok: false, error: "Keylo didn't get an address to fill." };
+    for (const e of found) setValue(e, email);
+    field.focus();
+    return { ok: true, filled: found.length };
+  }
+
   /** The focused field, inside open shadow roots too. */
   function focused() {
     let el = document.activeElement;
@@ -571,6 +604,11 @@
         // A fill Keylo approved for this frame (see keylo.js).
         sendResponse(Array.isArray(msg.args) ? keylo.fillForm(...msg.args) : { ok: false, error: "Keylo didn't understand that." });
         return false;
+      case "keylo-fill-alias": {
+        const el = msg.which === "anchor" ? window.__keyloAnchor : lastField;
+        sendResponse(fillAlias(el, String(msg.email || ""), String(msg.origin || ""), !!msg.dryRun));
+        return false;
+      }
       case "keylo-fill-new": {
         const el = msg.which === "anchor" ? window.__keyloAnchor : lastField;
         const r = fillNew(el, String(msg.password || ""), String(msg.origin || ""), !!msg.dryRun);

@@ -253,6 +253,22 @@ async function useNewPassword(t, which, password, consent) {
   return { ok: true, draft: !!(draft && draft.ok), draftError: draft && draft.error, draftLocked: !!(draft && draft.locked) };
 }
 
+/**
+ * Asks Keylo for a new email alias for the page's site (Keylo makes it with the alias service you
+ * connected, and never sends this extension the service's key), then fills it into the email field
+ * of the form `which` points at. A flagged page needs `consent` from Keylo's window.
+ */
+async function useAlias(t, which, consent) {
+  const at = origin(t.url);
+  const look = await toFrame(t, { type: "keylo-fill-alias", which, email: "", origin: at, dryRun: true });
+  if (!look || !look.ok) return look || { ok: false, error: "The page didn't respond." };
+  const made = await keylo.ask("alias", { url: t.url, formActions: look.formActions, consent });
+  const r = await toFrame(t, { type: "keylo-fill-alias", which, email: made.email, origin: at });
+  // Made, but not filled: the address still comes back, so you can copy it.
+  if (!r || !r.ok) return { ok: true, email: made.email, service: made.service, filled: false, why: (r && r.error) || "The page didn't respond." };
+  return { ok: true, email: made.email, service: made.service, filled: true };
+}
+
 /** Saves a suggested password you already filled as a draft, after the first try failed (Keylo was locked). */
 async function saveDraft(t, which, password) {
   const look = await toFrame(t, { type: "keylo-fill-new", which, password: "", origin: origin(t.url), dryRun: true });
@@ -264,7 +280,10 @@ async function saveDraft(t, which, password) {
 /** Asks Keylo's window for consent to act on a flagged page; resolves with the consent id. */
 async function askConsent(t, which, name, action) {
   let formActions = [];
-  if (action === "new-password") {
+  if (action === "new-alias") {
+    const look = await toFrame(t, { type: "keylo-fill-alias", which, email: "", origin: origin(t.url), dryRun: true }).catch(() => null);
+    formActions = (look && look.formActions) || [];
+  } else if (action === "new-password") {
     const look = await toFrame(t, { type: "keylo-fill-new", which, password: "", origin: origin(t.url), dryRun: true }).catch(() => null);
     formActions = (look && look.formActions) || [];
   } else if (action === "fill") {
@@ -569,6 +588,8 @@ function act(msg, t, which, close) {
         if (r.ok && r.draft && which === "anchor") setTimeout(close, 1800);
         return r;
       })();
+    case "use-alias":
+      return useAlias(t, which, msg.consent || undefined);
     case "save-draft":
       return saveDraft(t, which, String(msg.password || ""));
     case "open":

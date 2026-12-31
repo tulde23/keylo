@@ -495,6 +495,24 @@ d.box(10, 196, 300, 92, 'Linking, once per browser', sub=('the extension and Key
 add('browser-extension.md', 'username and password back to fill the form.', d,
     'The page never talks to Keylo. The Keylo app decides what goes out, one fill at a time.')
 
+# browser-extension.md: a new email alias
+d = D('email-alias-path', 200, "On a sign-up page, the Keylo extension asks the Keylo app for a new email alias. The app holds the alias service's API key and asks you first. It sends the key and the site's name to the alias service, which makes the address. Only the new address comes back to the extension, which fills it into the email field.")
+d.zone(10, 10, 300, 120, 'Your browser')
+d.box(30, 44, 120, 64, 'Sign-up page', sub=('example.com',), kind='node', fs=13, subfs=11.5)
+d.box(170, 44, 124, 64, 'Keylo', sub=('extension',), kind='node', fs=13, subfs=11.5)
+d.box(350, 30, 200, 92, 'Keylo app', sub=('holds the API key,', 'asks you first'), kind='keylo', fs=14, subfs=12)
+d.box(610, 30, 190, 92, 'Alias service', sub=('Addy.io, SimpleLogin,', 'Fastmail, Relay, Duck'), kind='node', fs=13, subfs=11.5)
+d.arrow([(152, 66), (166, 66)])
+d.arrow([(296, 66), (346, 66)])
+d.arrow([(552, 66), (606, 66)], at=(579, 56), label='key, site')
+d.arrow([(606, 92), (552, 92)], col='faint', at=(579, 112), label='address')
+d.arrow([(346, 92), (296, 92)], col='faint')
+d.arrow([(166, 92), (152, 92)], col='faint')
+d.text(30, 160, 'Only the new address comes back to the page.', fs=12, col=C['muted'])
+d.text(30, 178, 'The API key never leaves the Keylo app.', fs=12, col=C['muted'])
+add('browser-extension.md', '- [DuckDuckGo Email Protection](https://duckduckgo.com/email/)', d,
+    'The extension asks; the Keylo app makes the alias with the key and sends back only the address.')
+
 # ssh-agent.md: the path of a signature
 d = D('ssh-agent-path', 300, "ssh or git asks the agent in the Keylo app for its keys and gets the public keys you offer. It then asks for a signature. Keylo names the program from the connection, asks you with Windows Hello or Touch ID the first time, signs inside Keylo, logs the use, and sends back only the signature. The server checks the signature. The private key never leaves the vault.")
 d.box(20, 44, 150, 64, 'ssh or git', sub=('a terminal, VS Code', 'or WSL'), kind='node', fs=13, subfs=11.5)

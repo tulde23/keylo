@@ -10,6 +10,7 @@ import BackupSection from "./BackupSection";
 import SyncSection from "./SyncSection";
 import HeadlessSection from "./HeadlessSection";
 import BrowserSection from "./BrowserSection";
+import EmailAliasSection from "./EmailAliasSection";
 import SshAgentSection from "./SshAgentSection";
 import VaultsSection from "./VaultsSection";
 import VaultSecuritySection from "./VaultSecuritySection";
@@ -293,6 +294,7 @@ export default function SettingsView(props: {
       {tab === "vaults" && <VaultsSection run={run} verifierName={info.verifierName} />}
 
       {tab === "browser" && <BrowserSection run={run} verifierName={info.verifierName} />}
+      {tab === "browser" && <EmailAliasSection run={run} secrets={props.secrets} onDataChanged={props.onDataChanged} />}
       {tab === "ssh" && <SshAgentSection run={run} verifierName={info.verifierName} onOpenKey={props.onOpenRules} />}
 
       {tab === "sync" && <SyncSection run={run} verifierName={info.verifierName} />}
