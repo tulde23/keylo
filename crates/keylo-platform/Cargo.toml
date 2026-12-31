@@ -21,7 +21,7 @@ png = "0.18"
 # protocol. Optional, and turned on by the desktop app for macOS only (Windows uses its own WebAuthn
 # API; Linux has no master passphrase to replace). aws-lc-rs is the crypto Keylo already ships; hidapi
 # (inside it) is built from C, so a cross-check from another OS leaves this feature off.
-ctap-hid-fido2 = { version = "3.8", default-features = false, features = ["aws-lc-rs"], optional = true }
+ctap-hid-fido2 = { version = "=3.7.0", default-features = false, features = ["aws-lc-rs"], optional = true }
 
 [features]
 ctap = ["dep:ctap-hid-fido2"]

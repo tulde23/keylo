@@ -1103,9 +1103,9 @@ dependencies = [
 
 [[package]]
 name = "ctap-hid-fido2"
-version = "3.8.0"
+version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "626fe938697563263dfb99c8f817697b91518ecaf9f1d34c63941cd54d39981c"
+checksum = "5b5a1d046e5ec9f739f91f75c0f2e96c4adb14aa8e1dc7eedd900a2b511c1274"
 dependencies = [
  "aes 0.9.4",
  "anyhow",
