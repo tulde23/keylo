@@ -348,6 +348,7 @@ Settings' sections are grouped under **You**, **Data**, **Connections** and **He
 | Website icons | Gets the site's own icon for every secret that has a website and no icon yet. You look them over before any is kept. See [Icons for many secrets at once](/docs/organize/#icons-for-many-secrets-at-once). |
 | Access keys | Keys that let agents use secrets, and how keys work |
 | Secret types | Your own types, icons and colors for built-in ones, and which types are [app only](/docs/app-only/) |
+| Browser | Browsers linked to the [extension](/docs/browser-extension/), and **Email aliases**: the [alias service](/docs/browser-extension/#use-a-new-email-alias) the extension uses for a new address when you sign up |
 | Vault providers | Connect another vault (1Password, Bitwarden, AWS, Azure, Google Cloud, HashiCorp Vault, Doppler), and set up AWS or Doppler environments |
 | Sync | [Sync your devices](/docs/sync/), and **Keep activity on this device** (don't [share it with your other devices](/docs/sync/#shared-activity)) |
 | SSH agent | Use the SSH keys in your vault for `ssh` and `git`: turn the agent on, make new keys, choose which keys it offers, and set up Windows, Git, WSL or your SSH config. An SSH key's **Rules** tab sets which servers it can sign in to, and Git commit signing. See [SSH agent](/docs/ssh-agent/) |

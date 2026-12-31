@@ -361,7 +361,7 @@ pub async fn browser_consent_requests() -> Vec<ConsentRequestDto> {
 /// extension a consent for that one action, valid for a minute.
 #[tauri::command]
 pub async fn browser_consent_answer(window: WebviewWindow, id: String, approve: bool) -> Res<()> {
-    let (name, site, browser_name) = {
+    let (name, site, browser_name, action) = {
         let mut asks = CONSENT_ASKS.lock().unwrap();
         let Some(a) = asks.iter_mut().find(|a| a.id == id && matches!(a.state, ConsentState::Waiting)) else {
             return Err("That request ended. Try again from your browser.".into());
@@ -372,9 +372,13 @@ pub async fn browser_consent_answer(window: WebviewWindow, id: String, approve: 
             record_flagged(&a.name, &a.warning, &a.browser, "refused");
             return Ok(());
         }
-        (a.name.clone(), a.warning.page_site.clone(), a.browser.clone())
+        (a.name.clone(), a.warning.page_site.clone(), a.browser.clone(), a.action.clone())
     };
-    let what = if name.is_empty() { "a new password".to_string() } else { format!("'{name}'") };
+    let what = match (name.is_empty(), action.as_str()) {
+        (true, "new-alias") => "a new email alias".to_string(),
+        (true, _) => "a new password".to_string(),
+        _ => format!("'{name}'"),
+    };
     let result = crate::commands::confirm_always(&window, &format!("Keylo: use {what} on {site} in {browser_name}")).await;
     let mut asks = CONSENT_ASKS.lock().unwrap();
     let Some(a) = asks.iter_mut().find(|a| a.id == id) else { return Err("That request ended. Try again from your browser.".into()) };
@@ -520,6 +524,7 @@ fn answer_request(r: HostRequest) -> Value {
                 "search" => search(app, &r),
                 "copy" => copy(app, &r, &link),
                 "draft" => draft(app, &r, &link),
+                "alias" => alias(app, &r, &link),
                 "consent" => consent(app, &r, &link),
                 "save-check" => save_check(app, &r),
                 "save-login" => save_login(app, &r, &link),
@@ -749,6 +754,8 @@ fn logins(app: &AppHandle, r: &HostRequest) -> Value {
         "warning": warning.as_ref().map(warning_json),
         "verifier": platform::current().verifier_name(),
         "frame": frame_json(url, r.str("top")),
+        // The connected email alias service, if any: the extension then offers a new alias.
+        "alias": crate::email_alias::connected_service(),
     })
 }
 
@@ -954,12 +961,46 @@ fn draft(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Value
     }
 }
 
+/// Makes a new email alias for the page's site with the connected alias service (Settings →
+/// Browser), for the extension to fill in the sign-up form's email field. The request carries the
+/// service's API key, so it's made here and the extension gets only the address. Like saving a
+/// suggested password: never on an insecure page, on a flagged page only with your consent, and
+/// after the identity check (or within the session), since it uses a secret's value.
+fn alias(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Value {
+    let Some(url) = r.str("url") else { return no("Which page?") };
+    let found = match candidates() {
+        Ok(c) => c,
+        Err(e) => return no(&e.to_string()),
+    };
+    if let Some(w) = warning_for(url, &form_actions(r), &found) {
+        if !w.consentable() || !consented(r, link, "", url, "new-alias") {
+            return needs_consent(&w);
+        }
+    } else if !sites::fillable_page(url) {
+        return no("Keylo never fills a form on an insecure (http) page.");
+    }
+    let Some(site) = sites::parse(url).map(|a| sites::site_of(&a.host)).filter(|s| keylo_core::email_alias::valid_domain(s)) else {
+        return no("Keylo makes an email alias only for a website.");
+    };
+    let Some(service) = crate::email_alias::connected_service() else {
+        return no("No email alias service is connected. Connect one in Keylo: Settings, then Browser.");
+    };
+    if let Err(e) = ensure(app, &format!("Keylo: make a new {service} email alias for {site} in {}", link.browser), true) {
+        return e;
+    }
+    let via = format!("you (browser: {})", link.browser);
+    match crate::email_alias::make(&site, &via, &format!(" in {}", link.browser)) {
+        Ok((email, service)) => json!({ "ok": true, "email": email, "service": service }),
+        Err(e) => no(&e.to_string()),
+    }
+}
+
 /// On a flagged page: asks you in Keylo's own window (never in the page), and with your identity
 /// check returns a one-use consent for exactly this login, page and action. Waits for your answer.
 fn consent(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Value {
     let (Some(url), Some(action)) = (r.str("url"), r.str("action")) else { return no("Which page, and what for?") };
     let name = r.str("name").unwrap_or("");
-    if !matches!(action, "fill" | "copy" | "new-password") {
+    if !matches!(action, "fill" | "copy" | "new-password" | "new-alias") {
         return no("Keylo can't ask about that.");
     }
     let found = match candidates() {
@@ -970,7 +1011,8 @@ fn consent(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Val
     if !w.consentable() {
         return no(&w.message());
     }
-    if action != "new-password" {
+    let any_login = matches!(action, "new-password" | "new-alias");
+    if !any_login {
         let Some(entry) = found.iter().find(|e| e.info.name == name) else { return no(&format!("No login named '{name}'.")) };
         if action == "fill" && fits_flagged(entry, url, &w).is_none() {
             return no(&format!("'{name}' is for another site, so Keylo won't fill it on this page."));
@@ -987,7 +1029,7 @@ fn consent(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Val
             id: id.clone(),
             link: link.id.clone(),
             browser: link.browser.clone(),
-            name: if action == "new-password" { String::new() } else { name.to_string() },
+            name: if any_login { String::new() } else { name.to_string() },
             url: url.to_string(),
             action: action.to_string(),
             warning: w,
@@ -1215,7 +1257,7 @@ mod tests {
 
     #[test]
     fn the_new_requests_need_a_linked_browser() {
-        for kind in ["search", "copy", "draft", "consent", "logins", "fill", "unlock"] {
+        for kind in ["search", "copy", "draft", "alias", "consent", "logins", "fill", "unlock"] {
             for token in [json!({}), json!({ "token": "kyb_madeup" }), json!({ "token": "" })] {
                 let mut fields = json!({ "url": "https://example.com/", "query": "x", "name": "x", "password": "p", "text": "p", "action": "fill" });
                 fields.as_object_mut().unwrap().extend(token.as_object().unwrap().clone());

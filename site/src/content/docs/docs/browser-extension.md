@@ -5,7 +5,8 @@ description: Fill your Keylo logins and get strong new passwords in Chrome, Edge
 
 The Keylo extension fills your saved logins in Chrome, Edge, Brave and Firefox, and in Safari on a Mac. It offers a login only on the
 site it's saved for, and fills only when you click. Your one-time code goes in too, if the login has
-one. On a sign-up form, it suggests a strong password and saves it in Keylo before you submit.
+one. On a sign-up form, it suggests a strong password and saves it in Keylo before you submit. It
+can also fill in a new [email alias](#use-a-new-email-alias), so each site gets its own address.
 
 The extension doesn't keep your passwords. It asks the Keylo app on your computer each time, and the
 app decides what goes out. So the Keylo app has to be installed, and open, for the extension to work.
@@ -275,6 +276,75 @@ Keylo saves the draft through the app, like any secret you add. If it can't save
 example because Keylo is locked, the popover stays open and says so. Choose **Unlock and save**, or
 **Copy** the password so you don't lose it.
 
+## Use a new email alias
+
+An email alias is an address that forwards to your inbox. Give each site its own, and you can tell
+who shared or leaked it, and turn that one off without changing your real address. Keylo makes one
+for you when you sign up, through an alias service you already use:
+
+- [Addy.io](https://addy.io)
+- [SimpleLogin](https://simplelogin.io)
+- [Fastmail](https://www.fastmail.com) (Masked Email)
+- [Firefox Relay](https://relay.firefox.com)
+- [DuckDuckGo Email Protection](https://duckduckgo.com/email/)
+
+<figure class="diagram" data-diagram="email-alias-path">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 200" role="img" aria-label="On a sign-up page, the Keylo extension asks the Keylo app for a new email alias. The app holds the alias service&#x27;s API key and asks you first. It sends the key and the site&#x27;s name to the alias service, which makes the address. Only the new address comes back to the extension, which fills it into the email field.">
+<defs><marker id="email-alias-path-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="email-alias-path-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="email-alias-path-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<rect x="10" y="10" width="300" height="120" rx="14" fill="none" stroke="#A78BFA" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="24" y="32" font-size="12.5" fill="#C4B5FD" text-anchor="start" font-weight="600">Your browser</text>
+<rect x="30" y="44" width="120" height="64" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="90" y="72" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Sign-up page</text>
+<text x="90" y="89" font-size="11.5" fill="#B8B2C8" text-anchor="middle">example.com</text>
+<rect x="170" y="44" width="124" height="64" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="232" y="72" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Keylo</text>
+<text x="232" y="89" font-size="11.5" fill="#B8B2C8" text-anchor="middle">extension</text>
+<rect x="350" y="30" width="200" height="92" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="450" y="63" font-size="14" fill="#F4F2FA" text-anchor="middle" font-weight="600">Keylo app</text>
+<text x="450" y="82" font-size="12" fill="#B8B2C8" text-anchor="middle">holds the API key,</text>
+<text x="450" y="99" font-size="12" fill="#B8B2C8" text-anchor="middle">asks you first</text>
+<rect x="610" y="30" width="190" height="92" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="705" y="64" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Alias service</text>
+<text x="705" y="81" font-size="11.5" fill="#B8B2C8" text-anchor="middle">Addy.io, SimpleLogin,</text>
+<text x="705" y="98" font-size="11.5" fill="#B8B2C8" text-anchor="middle">Fastmail, Relay, Duck</text>
+<path d="M152,66 L166,66" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#email-alias-path-a)"/>
+<path d="M296,66 L346,66" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#email-alias-path-a)"/>
+<path d="M552,66 L606,66" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#email-alias-path-a)"/>
+<text x="579" y="56" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">key, site</text>
+<path d="M606,92 L552,92" fill="none" stroke="#8C869B" stroke-width="1.6" marker-end="url(#email-alias-path-m)"/>
+<text x="579" y="112" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">address</text>
+<path d="M346,92 L296,92" fill="none" stroke="#8C869B" stroke-width="1.6" marker-end="url(#email-alias-path-m)"/>
+<path d="M166,92 L152,92" fill="none" stroke="#8C869B" stroke-width="1.6" marker-end="url(#email-alias-path-m)"/>
+<text x="30" y="160" font-size="12" fill="#B8B2C8" text-anchor="start">Only the new address comes back to the page.</text>
+<text x="30" y="178" font-size="12" fill="#B8B2C8" text-anchor="start">The API key never leaves the Keylo app.</text>
+</svg>
+<figcaption>The extension asks; the Keylo app makes the alias with the key and sends back only the address.</figcaption>
+</figure>
+
+**Connect the service once.** In the Keylo app, open **Settings**, then **Browser**, and find
+**Email aliases**. Choose your service, then the secret that holds its API key, or choose **New
+secret for the key…** and paste the key. The section says where to find the key for each service.
+For Addy.io, also enter the domain your aliases end in, like `anonaddy.me`. Then choose **Connect**
+and approve it. **Test the key** checks the key without making an alias (DuckDuckGo has no way to do
+that). **Turn off** stops making aliases and leaves the key in Keylo.
+
+**Use it.** When the extension suggests a new password on a sign-up form, the popover also shows
+**Use a new email alias**. Choose it, and Keylo asks the service for a new address for the site and
+fills it into the form's email field (and its confirm field, if there is one). If the form has no
+email field Keylo can find, it says so. If the address can't be filled, Keylo shows it with **Copy**.
+Each click makes one new address, so the button goes away once it has made one.
+
+The API key never reaches your browser. The Keylo app makes the request with the key and sends the
+extension only the new address. Like filling a login, it needs your identity check, or an unlocked
+session. Keylo won't do it on an insecure (`http`) page, and on a [flagged page](#warnings-about-lookalike-sites)
+only after you approve it in Keylo's window. A key secret Keylo makes for you can only be sent to that
+service (a [site rule](/docs/egress-and-command-rules/)). If you pick a secret with site rules of its
+own, they must allow the service.
+
+Keylo tells the service which site the alias is for, so you can find it in the service's list later.
+Each new alias shows in **Activity** on the key secret, like **Made an email alias for example.com in
+Google Chrome**.
+
 ## Save a login after you sign in
 
 When you sign in, sign up or change a password with a password you typed, Keylo offers to save it
@@ -425,8 +495,8 @@ won't fill there.
 ## What you'll see in Activity
 
 Each fill shows in **Activity** as **You · Google Chrome** (or your browser's name), with the login
-it used. So do passwords copied from the popover, drafts Keylo saves, passkeys made and used, logins
-saved or updated after you sign in, and your answers on flagged pages. A fill into a sign-in frame
+it used. So do passwords copied from the popover, drafts Keylo saves, email aliases it makes,
+passkeys made and used, logins saved or updated after you sign in, and your answers on flagged pages. A fill into a sign-in frame
 from another site says so, with the page's site. Linking and unlinking a browser show there as settings changes.
 
 ## App-only secrets

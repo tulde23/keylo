@@ -11,6 +11,7 @@ mod commands;
 mod desktop_runs;
 mod diag;
 mod doctor;
+mod email_alias;
 mod files;
 mod headless;
 mod mfa;
@@ -309,6 +310,10 @@ fn main() {
             browser::browser_unlink,
             browser::browser_frame_trust,
             browser::browser_frame_untrust,
+            email_alias::email_alias_services,
+            email_alias::email_alias_settings,
+            email_alias::email_alias_save,
+            email_alias::email_alias_check,
             browser::browser_link_requests,
             browser::browser_link_answer,
             browser::browser_icon,

@@ -1071,6 +1071,27 @@ export interface BrowserFrameTrust {
   added: string;
 }
 
+/** An email alias service Keylo can use (Settings → Browser). */
+export interface AliasService {
+  id: string;
+  name: string;
+  /** Where its API key is sent: a new key secret's site rule. */
+  host: string;
+  /** Addy.io: the domain new aliases are made on. */
+  needsDomain: boolean;
+  /** Whether Keylo can check the key without making an alias. */
+  canCheck: boolean;
+  keyHelp: string;
+  keyUrl: string;
+}
+
+/** The connected alias service: its id, and the secret that holds its API key (never the key). */
+export interface AliasSettings {
+  service: string;
+  secret: string;
+  domain?: string | null;
+}
+
 /** A browser asking to be linked: the code its extension shows. */
 export interface BrowserLinkRequest {
   id: string;
@@ -1087,7 +1108,7 @@ export interface BrowserConsentRequest {
   /** The login, or "" for a new password Keylo suggested. */
   name: string;
   url: string;
-  action: "fill" | "copy" | "new-password";
+  action: "fill" | "copy" | "new-password" | "new-alias";
   kind: string;
   pageSite: string;
   looksLike: string | null;
@@ -1458,6 +1479,10 @@ export const api = {
   browserUnlink: (id: string) => invoke<BrowserLink[]>("browser_unlink", { id }),
   browserFrameTrust: () => invoke<BrowserFrameTrust[]>("browser_frame_trust"),
   browserFrameUntrust: (frame: string, top: string) => invoke<BrowserFrameTrust[]>("browser_frame_untrust", { frame, top }),
+  emailAliasServices: () => invoke<AliasService[]>("email_alias_services"),
+  emailAliasSettings: () => invoke<AliasSettings | null>("email_alias_settings"),
+  emailAliasSave: (settings: AliasSettings | null) => invoke<AliasSettings | null>("email_alias_save", { settings }),
+  emailAliasCheck: () => invoke<string>("email_alias_check"),
   browserLinkRequests: () => invoke<BrowserLinkRequest[]>("browser_link_requests"),
   browserLinkAnswer: (id: string, approve: boolean, replace = false) => invoke<void>("browser_link_answer", { id, approve, replace }),
   browserConsentRequests: () => invoke<BrowserConsentRequest[]>("browser_consent_requests"),

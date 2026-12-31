@@ -30,6 +30,9 @@
 //!   app, which clears it after the usual time
 //! - draft {token, url, password, username?, consent?} → saves a password Keylo suggested and the
 //!   extension filled, as a draft login for the site
+//! - alias {token, url, formActions?, consent?} → a new email address from the alias service connected
+//!   in Settings → Browser (the app makes the request with the service's API key), after the
+//!   identity check or within the session
 //! - consent {token, url, name, action} → on a flagged page (see keylo_core::sites::page_warning),
 //!   Keylo's own window asks you; with your identity check, a one-use consent for that action
 //! - passkeys {token, url, kind, options} → a site's passkey request read for Keylo's window: the
@@ -314,7 +317,7 @@ mod bad_actor {
             String::new(),
         ];
         for origin in &forged {
-            for kind in ["hello", "generate", "open", "status", "link", "link-poll", "unlock", "logins", "fill", "search", "copy", "draft", "consent", "passkey-get", "nope"] {
+            for kind in ["hello", "generate", "open", "status", "link", "link-poll", "unlock", "logins", "fill", "search", "copy", "draft", "alias", "consent", "passkey-get", "nope"] {
                 let r = handle(origin, "Google Chrome", json!({ "type": kind, "token": "kyb_x", "url": "https://example.com/" }));
                 assert_eq!(r["ok"], false, "{origin} {kind}");
                 assert!(r.get("password").is_none() && r.get("version").is_none(), "{origin} {kind}");

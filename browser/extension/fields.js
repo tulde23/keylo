@@ -38,6 +38,19 @@ const keyloFields = (() => {
     return "unsure";
   }
 
+  /**
+   * Whether a text field is for an email address, from a plain description of it:
+   * d: {type, autocomplete, own} (own: its name, id, placeholder, label and aria-label, joined).
+   * Used to fill a new email alias into a sign-up form.
+   */
+  function isEmail(d) {
+    if (String(d.type || "").toLowerCase() === "email") return true;
+    const ac = String(d.autocomplete || "").toLowerCase().split(/\s+/);
+    if (ac.includes("email")) return true;
+    if (ac.some((t) => ["username", "tel", "name", "given-name", "family-name", "one-time-code"].includes(t))) return false;
+    return /e-?mail/i.test(String(d.own || ""));
+  }
+
   /** Whether a value passes a field's `pattern` (as the browser checks it: the whole value). */
   function patternOk(pattern, value) {
     if (!pattern) return true;
@@ -82,7 +95,7 @@ const keyloFields = (() => {
     return colors[h % colors.length];
   }
 
-  return { classify, patternOk, strength, strengthLevel, nameParts, color, SIGN_UP, SIGN_IN };
+  return { classify, isEmail, patternOk, strength, strengthLevel, nameParts, color, SIGN_UP, SIGN_IN };
 })();
 
 if (typeof module !== "undefined") module.exports = keyloFields;

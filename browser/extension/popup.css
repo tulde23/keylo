@@ -143,6 +143,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .suggest { padding: 8px; display: flex; flex-direction: column; gap: 10px; }
 .suggest .lbl { padding: 0; }
+/* A new email alias, under the suggested password: its own block, set off by a line. */
+.suggest.alias { padding: 10px 0 0; border-top: 1px solid var(--line, rgba(127, 127, 127, 0.25)); }
 .pwbox { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--surface); }
 .pw { flex: 1; min-width: 0; font: 600 15px ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; letter-spacing: 0.02em; overflow-wrap: anywhere; user-select: all; }
 .strength { display: flex; align-items: center; gap: 8px; }
