@@ -604,11 +604,12 @@ function Shell() {
       {view === "home" && info && <CliInstallCard run={run} platform={info.platform} />}
       {rekey && (
         <RekeyDialog required={rekey === "required"} onCancel={() => setRekey(null)}
-          onDone={async (helloRemoved) => {
+          onDone={async (helloRemoved, securityKeysRemoved) => {
             setRekey(null);
             setSecrets([]);
             setSelected(null);
-            if (helloRemoved) toast(`New vault key in place. Set up ${info.verifierName} unlock again in Settings.`);
+            const again = [helloRemoved ? `${info.verifierName} unlock` : null, securityKeysRemoved > 0 ? (securityKeysRemoved === 1 ? "your security key" : "your security keys") : null].filter(Boolean);
+            if (again.length) toast(`New vault key in place. Set up ${again.join(" and ")} again in Settings.`);
             setStatus(await api.status());
           }} />
       )}

@@ -26,3 +26,8 @@ zeroize.workspace = true
 base64.workspace = true
 ureq.workspace = true
 portable-pty = "0.9"
+
+# Unlock with a security key over USB on macOS (keylo-platform's security_key/ctap.rs). Windows uses
+# its own WebAuthn API and needs nothing extra; Linux has no master passphrase to replace.
+[target.'cfg(target_os = "macos")'.dependencies]
+keylo-platform = { workspace = true, features = ["ctap"] }

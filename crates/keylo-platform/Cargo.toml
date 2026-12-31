@@ -17,6 +17,15 @@ serde_json.workspace = true
 # App icons (app_icons.rs) as PNGs; already in the tree through Tauri.
 png = "0.18"
 
+# Unlock with a security key over USB (security_key/ctap.rs): CTAP2 with hmac-secret and the PIN
+# protocol. Optional, and turned on by the desktop app for macOS only (Windows uses its own WebAuthn
+# API; Linux has no master passphrase to replace). aws-lc-rs is the crypto Keylo already ships; hidapi
+# (inside it) is built from C, so a cross-check from another OS leaves this feature off.
+ctap-hid-fido2 = { version = "=3.7.0", default-features = false, features = ["aws-lc-rs"], optional = true }
+
+[features]
+ctap = ["dep:ctap-hid-fido2"]
+
 [target.'cfg(unix)'.dependencies]
 sha2.workspace = true
 libc = "0.2"
@@ -92,4 +101,6 @@ features = [
   # The channel to the Keylo app (desktop_link.rs).
   "Win32_System_Pipes",
   "Win32_System_IO",
+  # Unlock with a security key: webauthn.dll, loaded when needed (security_key/webauthn.rs).
+  "Win32_System_LibraryLoader",
 ]

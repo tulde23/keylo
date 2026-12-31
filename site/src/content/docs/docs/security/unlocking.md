@@ -16,6 +16,9 @@ A face match can close the prompt in about a second. So afterward, Keylo shows a
 top of its window for a few seconds: what you were asked, and whether it was allowed. Click the note
 to close it sooner.
 
+With a master passphrase, opening the vault (typing the passphrase, Windows Hello, Touch ID or a
+[security key](/docs/security-keys/)) counts as the identity check for that session.
+
 This is a **presence check**: proof that a person is at the device right now. It is **not**
 encryption. Once the vault is open, values can be decrypted; the check guards the moment of use. Its
 job is to stop someone walking by, or a background program, from quietly using secrets while you're

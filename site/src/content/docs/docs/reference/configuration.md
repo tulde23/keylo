@@ -29,8 +29,8 @@ Which types are [app only](/docs/app-only/) by default is set in **Settings → 
 
 On Windows and macOS you can add a master passphrase on top of your computer account. Then the vault
 can't be opened, even by a program running as you, until you type it. You can then unlock with
-**Windows Hello** or **Touch ID** instead of typing it. The passphrase still works if that shortcut
-stops working (a reset PIN, a cleared TPM). It can't help if your computer account's own key is lost:
+**Windows Hello**, **Touch ID** or a [security key](/docs/security-keys/) instead of typing it. The
+passphrase still works if that shortcut stops working (a reset PIN, a cleared TPM, a lost key). It can't help if your computer account's own key is lost:
 see [Things that lose your vault's key](/docs/reference/troubleshooting/#things-that-lose-your-vaults-key).
 
 - **App:** **Settings → Passphrase & unlock**.

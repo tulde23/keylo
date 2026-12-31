@@ -3871,10 +3871,16 @@ fn passphrase_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     // Setting or changing the passphrase replaces the vault key, which turns off Windows Hello /
     // Touch ID unlock (it was tied to the old key).
     let had_hello = keylo_platform::vault_has_hello().unwrap_or(false);
+    // Security keys too: each wrapped the old key.
+    let had_keys = keylo_platform::vault_security_keys().map(|k| k.len()).unwrap_or(0);
     let biometric = if cfg!(target_os = "macos") { "Touch ID" } else { "Windows Hello" };
     let hello_note = || {
         if had_hello {
             info(&format!("{biometric} unlock was turned off. Set it up again to use it."));
+        }
+        if had_keys > 0 {
+            let which = if had_keys == 1 { "Your security key was" } else { "Your security keys were" };
+            info(&format!("{which} removed. Add them again in the Keylo app (Settings > Passphrase & unlock)."));
         }
     };
     match action.as_str() {

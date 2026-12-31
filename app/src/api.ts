@@ -2,6 +2,11 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type HelloMode = "session" | "always" | "never";
+
+/** A security key that unlocks the vault. */
+export type SecurityKeyInfo = { id: string; name: string; created: string };
+/** Whether a security key can unlock the vault here; `asksForPin`: Keylo asks for the key's PIN (macOS), else Windows does. */
+export type SecurityKeySupport = { available: boolean; asksForPin: boolean; reason: string | null };
 export type FieldKind = "Text" | "Username" | "Url" | "Number" | "Password" | "SecretText" | "Totp" | "Image";
 
 export interface AppInfo {
@@ -1521,12 +1526,19 @@ export const api = {
   vaultHasHello: () => invoke<boolean>("vault_has_hello"),
   setVaultHello: (enable: boolean, passphrase: string | null) => invoke<void>("set_vault_hello", { enable, passphrase }),
   vaultUnlockHello: () => invoke<void>("vault_unlock_hello"),
+  /** Whether a security key can unlock the vault here, and whether Keylo asks for its PIN (macOS) or Windows does. */
+  securityKeySupport: () => invoke<SecurityKeySupport>("security_key_support"),
+  vaultSecurityKeys: () => invoke<SecurityKeyInfo[]>("vault_security_keys"),
+  /** Asks for the identity check, then the key: its PIN and two touches. */
+  addVaultSecurityKey: (name: string, pin: string | null) => invoke<SecurityKeyInfo>("add_vault_security_key", { name, pin }),
+  removeVaultSecurityKey: (id: string) => invoke<boolean>("remove_vault_security_key", { id }),
+  vaultUnlockSecurityKey: (pin: string | null) => invoke<SecurityKeyInfo>("vault_unlock_security_key", { pin }),
   lock: () => invoke<void>("lock"),
   copySensitive: (text: string) => invoke<number>("copy_sensitive", { text }),
   panicStatus: () => invoke<PanicState>("panic_status"),
   panicCutoff: (exposure: Exposure) => invoke<CutoffReport>("panic_cutoff", { exposure }),
   panicRemoveDevices: (ids: string[]) => invoke<string[]>("panic_remove_devices", { ids }),
-  panicRekey: (passphrase: string) => invoke<{ helloRemoved: boolean }>("panic_rekey", { passphrase }),
+  panicRekey: (passphrase: string) => invoke<{ helloRemoved: boolean; securityKeysRemoved: number }>("panic_rekey", { passphrase }),
   panicFinish: () => invoke<void>("panic_finish"),
   panicPlan: (exposure?: Exposure) => invoke<PanicPlan | null>("panic_plan", { exposure: exposure ?? null }),
   panicPreview: (exposure: Exposure) => invoke<PanicPlan>("panic_preview", { exposure }),

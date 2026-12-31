@@ -53,6 +53,19 @@ The thief has your disk, or a copy of it.
 - **Harden:** `keylo passphrase set` with a long passphrase, and full-disk encryption (BitLocker,
   FileVault, LUKS).
 
+### A lost or stolen security key
+
+Someone has a [security key](/docs/security-keys/) that unlocks your vault.
+
+- **What stops them:** the key needs its PIN, and it locks itself after several wrong tries. The key
+  alone opens nothing: they also need your vault file and your OS account, since the copy of the vault
+  key it unlocks is sealed by your OS account too.
+- **What's left:** someone with the key, its PIN and your signed-in computer can open the vault, as
+  they could with your passphrase. On Windows, any program running as you can ask Windows for the
+  key's unlock secret. Windows then shows its own dialog, and it still needs the PIN and a touch.
+- **Harden:** remove a lost key in **Settings → Passphrase & unlock** right away. Use a PIN that
+  isn't your passphrase or your computer's PIN.
+
 ### A stolen phone, locked
 
 - **What stops them:** the vault key is wrapped by the phone's secure hardware (the Secure Enclave on

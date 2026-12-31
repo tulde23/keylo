@@ -232,8 +232,8 @@ way Keylo does. That's the cost of not typing the passphrase for every command.
 Setting or changing the passphrase replaces the vault key: Keylo makes a new random key, encrypts
 every value and every row's details again with keys derived from it, signs the integrity record
 again, and wipes the old ciphertext from the file (`VACUUM` with `secure_delete`), all in one
-transaction. The Windows Hello or Touch ID wrap is removed, since it wrapped the old key, and you
-set it up again. A copy of `keylo.db` taken earlier still opens with the old passphrase (and your OS
+transaction. The Windows Hello or Touch ID wrap and every security-key wrap are removed, since they
+wrapped the old key, and you set them up again. A copy of `keylo.db` taken earlier still opens with the old passphrase (and your OS
 account), but holds nothing saved after. If an old passphrase leaked and someone may have a copy, use
 the [panic button](/docs/panic-button/) and change the secrets in it. Removing the passphrase keeps
 the key and only drops the passphrase wrap.
@@ -255,6 +255,34 @@ unlock the vault with Hello on another machine. A vault that turned Hello on bef
 the next time you unlock with Hello, with no extra prompt. If the TPM is cleared or replaced, unlock
 with the passphrase and turn Hello unlock on again. A PC without a usable TPM keeps the
 signature-only key.
+
+### Unlock with a security key
+
+With a passphrase set, a FIDO2 [security key](/docs/security-keys/) can open the vault too. Each key
+has its own slot. Adding one makes a non-discoverable credential on the key for the relying party
+`keylo:`, with the `hmac-secret` extension on and user verification (the key's PIN) required. That
+ID isn't a web address, so no website can ask the key for the same credential. Keylo then asks the
+key for its `hmac-secret` output for a random 32-byte input, used as a WebAuthn PRF input: the salt
+the key sees is SHA-256("WebAuthn PRF" || 0x00 || input). The key computes HMAC-SHA-256 over that
+salt with a secret that never leaves it, so the 32-byte output is the same every time, and only
+that key, with its PIN and a touch, can produce it.
+
+The slot's key is HKDF-SHA256 of that output, with the slot's random ID as the salt. It seals a copy
+of the vault key with AES-256-GCM, bound to the slot's ID, so a wrap can't be moved to another slot.
+The slot keeps the credential ID, the input, the name, the date and the sealed copy. None of it is
+secret, and the list is sealed by your OS account like the vault key. Keylo never stores the key's
+output or the key derived from it.
+
+- **Windows** reaches the key through Windows' WebAuthn API (`webauthn.dll`), the only way an app
+  can use a FIDO key without admin rights. Windows shows its own dialogs and asks for the PIN. The
+  `hmac-secret` output on an assertion needs version 4 of that API (Windows 11 22H2), so Keylo
+  offers security keys from there on.
+- **macOS** talks to the key over USB (CTAP2) with the
+  [`ctap-hid-fido2`](https://crates.io/crates/ctap-hid-fido2) crate. Keylo asks for the PIN, and the
+  key's PIN protocol carries it, the salt and the output encrypted between Keylo and the key (ECDH
+  P-256, AES-256-CBC, HMAC-SHA-256).
+
+Changing or removing the passphrase, and the panic button's new vault key, remove every slot.
 
 ### The vault file (servers and SSH)
 

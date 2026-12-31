@@ -75,6 +75,7 @@ export default defineConfig({
           items: [
             'docs/desktop-app',
             'docs/security-profile',
+            'docs/security-keys',
             { slug: 'docs/mobile-app', label: 'The mobile app' },
             'docs/browser-extension',
             'docs/ssh-agent',
