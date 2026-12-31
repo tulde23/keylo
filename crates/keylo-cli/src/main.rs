@@ -368,6 +368,20 @@ fn refuse_if_left_out(config: &KeyloConfig, command: &str) -> CliResult<()> {
     Ok(())
 }
 
+/// Whether an AI agent started this command: an agent's markers, an access key or an agent program
+/// among the ancestors. A program that merely has no terminal (a script, a build tool) isn't one, so
+/// it isn't asked for `--reason`.
+fn ai_agent() -> bool {
+    let ancestors: Vec<String> = platform::current().processes().current(24).into_iter().map(|p| p.executable_name).collect();
+    keylo_core::gate::agent_reason(&|n| std::env::var_os(n).is_some_and(|v| !v.is_empty()), &ancestors, true).is_some()
+}
+
+/// An agent's reason as the identity prompt shows it: one line, at most 200 characters.
+fn clip_reason(reason: &str) -> String {
+    let line = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() > 200 { line.chars().take(200).collect::<String>() + "…" } else { line }
+}
+
 /// Why this command looks like an agent's rather than yours, if it does (see
 /// [`keylo_core::gate::agent_reason`]).
 fn agent_context() -> Option<String> {
@@ -396,6 +410,36 @@ pub struct Context {
     code_approved: bool,
     /// This use isn't one to remember for a program (a one-time code): it asks each time.
     one_use: bool,
+    /// What `keylo run`, `get` or `set` tells the approval window when an agent started it
+    /// ([`Context::agent_window`]). None for every other command, which asks as before.
+    pub ask: Option<AgentAsk>,
+}
+
+/// What an agent's `keylo run`, `get` or `set` shows in Keylo's approval window: the reason it gave
+/// (`--reason`), the command `keylo run` will start, and for `keylo set` whether it adds a secret or
+/// overwrites one.
+#[derive(Default)]
+pub struct AgentAsk {
+    pub reason: Option<String>,
+    pub command: Option<String>,
+    /// `keylo set`: "add" or "overwrite", and the secret's name.
+    pub write: Option<(&'static str, String)>,
+}
+
+impl AgentAsk {
+    /// The `--reason` option (blank counts as none).
+    pub fn from(args: &Args) -> Self {
+        let reason = args.option("reason").map(|r| r.trim().to_string()).filter(|r| !r.is_empty());
+        AgentAsk { reason, ..Default::default() }
+    }
+}
+
+/// A command line as the approval window shows it: arguments with spaces or quotes are quoted.
+fn shown_command(argv: &[String]) -> String {
+    argv.iter()
+        .map(|a| if a.is_empty() || a.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'') { format!("\"{}\"", a.replace('"', "\\\"")) } else { a.clone() })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 impl Context {
@@ -407,7 +451,7 @@ impl Context {
         // a transient failure just retries next launch, and it never touches secret values.
         let _ = keylo_core::migrate::to_paths_if_needed(&store, &mut config, &keylo_core::paths::data_dir());
         let gate = AccessGate::new(&config);
-        Ok(Context { config, store, types: SecretTypeCatalog::default(), gate, fresh: false, code_approved: false, one_use: false })
+        Ok(Context { config, store, types: SecretTypeCatalog::default(), gate, fresh: false, code_approved: false, one_use: false, ask: None })
     }
 
     /// The access key in KEYLO_ACCESS_KEY, if it's valid and unexpired.
@@ -444,6 +488,17 @@ impl Context {
     pub fn mutate_data(&mut self, what: &str) -> CliResult<()> {
         if self.fresh {
             return Ok(());
+        }
+        // An agent's `keylo set`: Keylo's approval window says whether it adds or overwrites. The
+        // window verified you, but not in this process: like riding the change window, that gives
+        // this process no power to sign a rule change (one asks for its own approval).
+        if let Some((_, name)) = self.ask.as_ref().and_then(|a| a.write.clone()) {
+            let names = [name];
+            if self.agent_window(SecretOperation::Run, &names)? {
+                keylo_core::policy::note_riding_window();
+                let _ = access::audit("set", &names, self.key().as_ref(), "you allowed it in the approval window");
+                return Ok(());
+            }
         }
         self.fresh = self.gate.confirm_change(0, &format!("Keylo: {what}"), ChangeKind::Data)?;
         Ok(())
@@ -555,6 +610,16 @@ impl Context {
             }
             None => what.to_string(),
         };
+        // An agent's `keylo run` or `get`: Keylo's approval window, as for MCP, with the command and
+        // the reason. The window verifies you itself.
+        if self.agent_window(op, logged)? {
+            let _ = access::audit(op.as_str(), logged, self.key().as_ref(), "you allowed it in the approval window");
+            return Ok(());
+        }
+        let what = &match self.ask.as_ref().and_then(|a| a.reason.as_deref()) {
+            Some(r) if self.gate.agent_context().is_some() => format!("{what} (reason given: {})", clip_reason(r)),
+            _ => what.to_string(),
+        };
         // Reveal operations (printing/copying/exporting a value) always require a FRESH presence check
         // — they never ride a standing session unlock, so a co-resident process can't silently read a
         // value out of an unlocked vault; only a human proving presence right now can. Use operations
@@ -603,6 +668,47 @@ impl Context {
         let _ = app_reads::remember_in(&dir, &run, &app, minutes, self.gate.session_expires_at());
         let _ = access::audit(op.as_str(), logged, None, &format!("you allowed {}", app.name));
         Ok(true)
+    }
+
+    /// `keylo run`, `get` or `set` started by an agent ([`keylo_core::gate::agent_reason`]) that is
+    /// about to ask you: shows Keylo's approval window, as an MCP request does, with the secrets, the
+    /// command, the agent's reason and why Keylo thinks an agent asked. The window verifies you
+    /// itself, so true means allowed. False when it doesn't apply (another command, a person in a
+    /// terminal, a sandbox, the check turned off, or no Keylo app next to `keylo`): the caller asks
+    /// as before. An AI agent has to give `--reason`: without one it's refused before anything asks.
+    fn agent_window(&mut self, op: SecretOperation, names: &[String]) -> CliResult<bool> {
+        let Some(ask) = self.ask.as_ref() else { return Ok(false) };
+        let Some(why) = self.gate.agent_context().map(str::to_string) else { return Ok(false) };
+        if self.gate.is_sealed() || self.gate.mode() == HelloMode::Never {
+            return Ok(false);
+        }
+        if ask.reason.is_none() && ai_agent() {
+            fail!(
+                "Keylo asks the person at this computer before an agent uses or changes a secret, and shows them why. Add --reason \"…\" saying what you need it for (this command looks like {why}). Keylo doesn't ask without one."
+            );
+        }
+        let Some(app) = mcp::app_path() else { return Ok(false) };
+        let key = self.key();
+        let request = keylo_core::approval::ApprovalRequest {
+            operation: keylo_core::approval::ApprovalRequest::op_code(op),
+            secrets: names.to_vec(),
+            key_id: key.as_ref().map(|k| k.id.clone()),
+            key_name: key.as_ref().map(|k| k.name.clone()),
+            reason: ask.reason.clone(),
+            command: ask.command.clone(),
+            cli: true,
+            requester: Some(why),
+            write: ask.write.as_ref().map(|(w, _)| w.to_string()),
+            ..Default::default()
+        };
+        use keylo_core::approval::{ALLOWED_ALWAYS, ALLOWED_AND_TRUSTED, ALLOWED_ONCE};
+        match mcp::run_approval_app(&app, &request) {
+            Some(ALLOWED_ONCE | ALLOWED_ALWAYS | ALLOWED_AND_TRUSTED) => Ok(true),
+            _ => {
+                let _ = access::audit(&format!("refused {}", if ask.write.is_some() { "set" } else { op.as_str() }), names, key.as_ref(), "you denied it");
+                fail!("The person at this computer denied it in Keylo's approval window. Don't retry; ask them if it's needed.")
+            }
+        }
     }
 
     /// The program that ran this command by itself (no terminal, no access key, no sign of an AI
@@ -772,6 +878,7 @@ fn get_many(c: &mut Context, args: &Args) -> CliResult<i32> {
         given.push(n);
     }
     let _ = args.flag("json");
+    c.ask = Some(AgentAsk::from(args));
     args.throw_on_unknown(Some(given.len()))?;
     if given.is_empty() {
         usage!("Name at least one secret: keylo get NAME [NAME...] --json");
@@ -1099,6 +1206,7 @@ fn get(c: &mut Context, args: &Args) -> CliResult<i32> {
     let mut field = args.option("field").map(|f| f.to_lowercase());
     let out_file = args.option("out");
     let both = args.flag("both");
+    c.ask = Some(AgentAsk::from(args));
     args.throw_on_unknown(Some(1))?;
     if both && (clip || out_file.is_some() || field.is_some()) {
         usage!("--both prints to the terminal; it can't be combined with --clip, --out or --field.");
@@ -1261,16 +1369,21 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
     let field_args = args.options("field");
     let egress = egress_override(args)?;
     let commands = command_override(args)?;
+    let mut ask = AgentAsk::from(args);
     args.throw_on_unknown(Some(1))?;
+    // The prompt says whether this adds a secret or overwrites one.
+    let verb = if c.store.find(&name)?.is_some() { "overwrite" } else { "add" };
+    ask.write = Some((verb, name.clone()));
+    c.ask = Some(ask);
     // Setting allowlists changes a guard; the rest is the secret's data.
     if egress.is_some() || commands.is_some() {
-        c.mutate_guard(&format!("add or update '{name}' and its allowlists"))?;
+        c.mutate_guard(&format!("{verb} '{name}' and its allowlists"))?;
         // You approved these programs where they are now: later runs must find them there.
         if let Some(rules) = &commands {
             runner::pin_rules(rules);
         }
     } else {
-        c.mutate_data(&format!("add or update '{name}'"))?;
+        c.mutate_data(&format!("{verb} '{name}'"))?;
     }
 
     let existing = c.store.find(&name)?;
@@ -1814,6 +1927,7 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let file_maps = args.options("file");
     let reveal = args.flag("reveal");
     let check = args.flag("check");
+    let mut ask = AgentAsk::from(args);
     args.throw_on_unknown(None)?;
     if env_maps.is_empty() && file_maps.is_empty() {
         usage!("Map at least one secret: --env VAR=NAME (or --file VAR=NAME to hand it over as a temporary file).");
@@ -1862,6 +1976,8 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         }
     }
     let always_ask = pairs.iter().any(|(_, _, _, e, _)| e.as_ref().is_some_and(|e| e.always_ask));
+    ask.command = (!check).then(|| shown_command(&args.rest));
+    c.ask = Some(ask);
     let what = if check { format!("check delivery of {}", labels.join(", ")) } else { format!("run with {}", labels.join(", ")) };
     let uses: Vec<(&SecretInfo, Option<&str>)> = pairs.iter().map(|(_, i, f, _, _)| (i, f.as_deref())).collect();
     c.code_rule(&uses, &what)?;
@@ -4025,5 +4141,23 @@ mod custom_field_tests {
         assert!(custom_field(&t, &value, Some("password")).is_none(), "the type's own field wins");
         assert!(custom_field(&t, &value, None).is_none() && custom_field(&t, &value, Some("value")).is_none());
         assert!(pick_field(&t, "x", Some("nope"), &value).is_err());
+    }
+}
+
+#[cfg(test)]
+mod agent_ask_tests {
+    use super::*;
+
+    #[test]
+    fn the_window_shows_the_command_as_it_would_be_typed() {
+        let argv: Vec<String> = ["node", "deploy.js", "--env", "prod east", "say \"hi\"", ""].map(String::from).to_vec();
+        assert_eq!(shown_command(&argv), r#"node deploy.js --env "prod east" "say \"hi\"" """#);
+    }
+
+    #[test]
+    fn a_reason_in_the_prompt_is_one_short_line() {
+        assert_eq!(clip_reason("  deploy\n the   app "), "deploy the app");
+        let long = "x".repeat(300);
+        assert_eq!(clip_reason(&long).chars().count(), 201);
     }
 }

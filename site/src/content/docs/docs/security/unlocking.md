@@ -95,8 +95,12 @@ itself and ride the session you opened. Keylo treats a command as an agent's whe
 - it has no terminal at all: stdin, stdout and stderr are all pipes or files.
 
 Such a command can't use a value on the strength of your session or the change window. Each use asks
-for a fresh check, and the prompt says it came from an agent. Commands you type in your own terminal
-work as before. A valid access key that covers the secret still works without asking, as always.
+for a fresh check. For `keylo run`, `get` and `set`, Keylo's
+[approval window](/docs/agents/#when-an-agent-uses-the-keylo-command) shows the secrets, the command
+and the reason the agent gave with `--reason`, and an AI agent that gives no reason is refused. Other
+commands get the identity prompt, which says the request came from an agent. Commands you type in
+your own terminal work as before. A valid access key that covers the secret still works without
+asking, as always.
 
 These are signals, not a wall. A program running as you can clear its environment, fake a terminal
 and detach from the agent. For automation, give the program an [access key](/docs/access-keys/);

@@ -1872,6 +1872,12 @@ pub struct ApprovalDto {
     change: bool,
     /// Why Keylo asks: the agent's session read untrusted input.
     untrusted: Option<String>,
+    /// Asked by a `keylo` command an agent started: allowing covers that one command.
+    cli: bool,
+    /// For `cli`: why Keylo thinks an agent started it (a hint, not an identity).
+    requester: Option<String>,
+    /// `keylo set`: "add" or "overwrite".
+    write: Option<String>,
     verifier_name: String,
 }
 
@@ -1903,6 +1909,9 @@ pub async fn approval_request(state: State<'_, AppState>) -> Res<Option<Approval
             grant_only: r.grant_only,
             change: r.change,
             untrusted: r.untrusted.clone(),
+            cli: r.cli,
+            requester: r.requester.clone(),
+            write: r.write.clone().filter(|w| w == "add" || w == "overwrite"),
             verifier_name: platform::current().verifier_name(),
         }
     }))
@@ -1925,7 +1934,13 @@ pub async fn answer_approval(window: WebviewWindow, app: AppHandle, state: State
     // the Windows Hello / Touch ID dialog (on Windows that dialog has no owner window: see
     // keylo_platform's HelloInFront). The window shows "Confirm with …" meanwhile.
     let _ = window.set_always_on_top(false);
-    let what = if request.change { "make this change with" } else { "use" };
+    let what = match request.write.as_deref() {
+        _ if request.change => "make this change with",
+        Some("add") => "add",
+        Some("overwrite") => "overwrite",
+        _ if request.op() == keylo_core::access::SecretOperation::Get => "read",
+        _ => "use",
+    };
     if let Err(e) = confirm(&window, &format!("Keylo: allow '{agent}' to {what} {}", request.secrets.join(", "))).await {
         // Cancelled or failed: back to the window, which says so and offers Try again or Deny.
         let _ = window.set_focus();
@@ -1958,6 +1973,7 @@ mod approval_tests {
             grant_only: false,
             change: false,
             untrusted: None,
+            ..Default::default()
         }
     }
 

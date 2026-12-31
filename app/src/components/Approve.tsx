@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Fingerprint, ShieldAlert, HelpCircle, MessageSquare, Terminal } from "lucide-react";
 import { api, message, type Approval } from "../api";
 
-/** keylow --approve: an agent asks to use secrets its key doesn't cover. Exits with the answer. */
+/** keylow --approve: an agent asks to use secrets its key doesn't cover (through MCP), or an agent's
+ *  own `keylo run`, `get` or `set` asks (cli). Exits with the answer. */
 export default function Approve() {
   const [request, setRequest] = useState<Approval | null>(null);
   // asking → (Allow) verifying: the system prompt is up → the app exits with the answer, or back
@@ -32,7 +33,18 @@ export default function Approve() {
   const count = request.secrets.length === 1 ? "a secret" : `${request.secrets.length} secrets`;
   const title = request.grantOnly ? `${agent} wants permanent access to ${count}`
     : request.change ? `${agent} wants to make a change with ${count}`
+    : request.write === "overwrite" ? `${agent} wants to overwrite ${count}`
+    : request.write === "add" ? `${agent} wants to add ${count}`
+    : request.operation === "get" ? `${agent} wants to read ${count}`
     : `${agent} wants to use ${count}`;
+  // What allowing does, in a sentence.
+  const covers = request.write
+    ? <>The agent gave the {request.write === "add" ? "value" : "new value"}; Keylo doesn't show it here. {request.write === "overwrite" && <strong>The current value is replaced. </strong>}Allowing saves this one change.</>
+    : request.operation === "get"
+    ? <><strong>The agent will see the {request.secrets.length === 1 ? "value" : "values"}.</strong> Allowing covers this one request; the next one asks again.</>
+    : request.cli
+    ? <>The agent won't see the values. Allowing covers this one command; the next one asks again.</>
+    : <>The agent won't see the values. Allow once covers this exact command (or, for an API call, this method and address) until your Keylo session ends; anything else asks again.</>;
 
   const answer = async (c: "deny" | "once" | "always" | "trust") => {
     if (c !== "deny") {
@@ -66,22 +78,27 @@ export default function Approve() {
       <ul className="approve-secrets">
         {request.secrets.map((s) => <li key={s}><code>{s}</code></li>)}
       </ul>
+      {request.cli && request.requester && (
+        <p className="muted small-text">Asked through the <code>keylo</code> command. Keylo thinks an agent started it: {request.requester}.</p>
+      )}
       {request.command && (
         <section>
           <h2><Terminal size={18} aria-hidden /> {request.change ? "Request" : "Command"}</h2>
           <pre className="approve-text">{request.command}</pre>
         </section>
       )}
-      {request.reason && (
+      {!request.grantOnly || request.reason?.trim() ? (
         <section>
           <h2><MessageSquare size={18} aria-hidden /> Reason given by the agent</h2>
-          <p className="approve-text">“{request.reason.trim()}”</p>
+          {request.reason?.trim()
+            ? <p className="approve-text">“{request.reason.trim()}”</p>
+            : <p className="approve-text muted">None. The agent didn't say why it needs {request.secrets.length === 1 ? "this secret" : "these secrets"}.</p>}
         </section>
-      )}
+      ) : null}
       <p className="muted small-text">
         {request.change
           ? <>Check the address and the body: this request changes something. Allowing sends this one request; the next change asks again. Names in {"{{braces}}"} are filled in with the secret's value, which the agent never sees. Allowing asks for {request.verifierName}.</>
-          : <>The agent won't see the values. Allow once covers this exact command (or, for an API call, this method and address) until your Keylo session ends; anything else asks again. Allowing asks for {request.verifierName}.</>}
+          : <>{covers} Allowing asks for {request.verifierName}.</>}
       </p>
       {phase === "failed" && <p className="error-text">{error ?? `${request.verifierName} didn't confirm.`} Nothing was allowed.</p>}
       </div>

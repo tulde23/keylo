@@ -1,5 +1,5 @@
-//! A request from an agent (via `keylo mcp`) for secrets its access key doesn't cover. The Keylo
-//! app shows it (`keylow --approve <base64 JSON>`), verifies the user, and answers with an exit
+//! A request from an agent for secrets its access key doesn't cover (via `keylo mcp`), or from an
+//! agent's own `keylo run`, `get` or `set` (`cli`). The Keylo app shows it (`keylow --approve <base64 JSON>`), verifies the user, and answers with an exit
 //! code. The reason and command come from the agent: untrusted text. Encoded as PascalCase JSON,
 //! with the operation as a number.
 
@@ -17,7 +17,7 @@ pub const ALLOWED_ALWAYS: i32 = 12;
 pub const ALLOWED_AND_TRUSTED: i32 = 13;
 const MAX_TEXT: usize = 2000;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct ApprovalRequest {
     /// 0 browse, 1 run, 2 get.
@@ -40,6 +40,18 @@ pub struct ApprovalRequest {
     /// window says so and can also trust the session again.
     #[serde(default)]
     pub untrusted: Option<String>,
+    /// Asked by a `keylo` command an agent started, not through MCP: allowing covers this one
+    /// command, and nothing is remembered.
+    #[serde(default)]
+    pub cli: bool,
+    /// For `cli`: why Keylo thinks an agent started the command, in Keylo's words ("a command
+    /// started by claude"). A hint, never an identity: the window shows it as such.
+    #[serde(default)]
+    pub requester: Option<String>,
+    /// For `keylo set`: "add" (the secret is new) or "overwrite" (it exists). The value is never
+    /// part of the request.
+    #[serde(default)]
+    pub write: Option<String>,
 }
 
 impl ApprovalRequest {
@@ -63,6 +75,7 @@ impl ApprovalRequest {
         let mut clipped = self.clone();
         clipped.reason = clipped.reason.map(|r| clip(&r));
         clipped.command = clipped.command.map(|c| clip(&c));
+        clipped.requester = clipped.requester.map(|r| clip(&r));
         base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&clipped).unwrap())
     }
 
@@ -93,5 +106,22 @@ mod tests {
         assert_eq!(r.secrets, vec!["db"]);
         assert!(r.can_always_allow && !r.grant_only);
         assert_eq!(ApprovalRequest::decode(&r.encode()).unwrap().key_name.as_deref(), Some("Claude Code"));
+        // A request from before the keylo command could ask reads as an MCP one.
+        assert!(!r.cli && r.requester.is_none() && r.write.is_none());
+    }
+
+    #[test]
+    fn a_cli_request_keeps_what_it_asks_to_write() {
+        let r = ApprovalRequest {
+            secrets: vec!["my-app/api-key".into()],
+            cli: true,
+            requester: Some("a command started by claude".into()),
+            write: Some("overwrite".into()),
+            ..Default::default()
+        };
+        let back = ApprovalRequest::decode(&r.encode()).unwrap();
+        assert!(back.cli);
+        assert_eq!(back.write.as_deref(), Some("overwrite"));
+        assert_eq!(back.requester.as_deref(), Some("a command started by claude"));
     }
 }
