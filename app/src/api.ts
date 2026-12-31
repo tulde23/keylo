@@ -972,6 +972,15 @@ export interface PasswordExport {
   skipped: { name: string; reason: string }[];
 }
 
+/** The vault's emergency code (never the code itself). `replaceNow`: it was just used to unlock, so it's gone: offer a new one. */
+export interface EmergencyCodeState {
+  supported: boolean;
+  has: boolean;
+  /** When it was made (RFC 3339). */
+  made: string | null;
+  replaceNow: boolean;
+}
+
 /** A secret that could go on a paper copy (no values). */
 export interface PaperCandidate {
   name: string;
@@ -1430,6 +1439,15 @@ export const api = {
   /** A KeePass database (.kdbx) locked with `password`; asks for the identity check. */
   exportKeePass: (path: string, password: string, category: string | null) =>
     invoke<PasswordExport>("export_keepass", { path, password, category }),
+  emergencyCodeState: () => invoke<EmergencyCodeState>("emergency_code_state"),
+  /** Asks for the identity check (unless the old code was just used), then returns the new code, to show once. */
+  newEmergencyCode: () => invoke<string>("new_emergency_code"),
+  cancelEmergencyCode: () => invoke<boolean>("cancel_emergency_code"),
+  /** Unlocks with the emergency code, which is cancelled as it's used. */
+  vaultUnlockEmergency: (code: string) => invoke<void>("vault_unlock_emergency", { code }),
+  /** Right after an emergency-code unlock: a new master passphrase. True when Windows Hello / Touch ID unlock was turned off. */
+  emergencyNewPassphrase: (passphrase: string) => invoke<boolean>("emergency_new_passphrase", { passphrase }),
+  skipEmergencyCode: () => invoke<void>("skip_emergency_code"),
   paperCandidates: () => invoke<PaperCandidate[]>("paper_candidates"),
   /** Asks for Windows Hello / Touch ID, then returns the chosen secrets' values to print. */
   paperSheet: (names: string[]) => invoke<PaperSheet>("paper_sheet", { names }),
@@ -1526,7 +1544,7 @@ export const api = {
   panicStatus: () => invoke<PanicState>("panic_status"),
   panicCutoff: (exposure: Exposure) => invoke<CutoffReport>("panic_cutoff", { exposure }),
   panicRemoveDevices: (ids: string[]) => invoke<string[]>("panic_remove_devices", { ids }),
-  panicRekey: (passphrase: string) => invoke<{ helloRemoved: boolean }>("panic_rekey", { passphrase }),
+  panicRekey: (passphrase: string) => invoke<{ helloRemoved: boolean; emergencyCodeRemoved: boolean }>("panic_rekey", { passphrase }),
   panicFinish: () => invoke<void>("panic_finish"),
   panicPlan: (exposure?: Exposure) => invoke<PanicPlan | null>("panic_plan", { exposure: exposure ?? null }),
   panicPreview: (exposure: Exposure) => invoke<PanicPlan>("panic_preview", { exposure }),

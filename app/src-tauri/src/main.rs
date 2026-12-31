@@ -12,6 +12,7 @@ mod desktop_runs;
 mod diag;
 mod doctor;
 mod email_alias;
+mod emergency;
 mod files;
 mod headless;
 mod mfa;
@@ -132,6 +133,12 @@ fn main() {
             recovery::recover_from_sync,
             recovery::recover_from_backup,
             recovery::show_vault_folder,
+            emergency::emergency_code_state,
+            emergency::new_emergency_code,
+            emergency::cancel_emergency_code,
+            emergency::vault_unlock_emergency,
+            emergency::emergency_new_passphrase,
+            emergency::skip_emergency_code,
             commands::unlock,
             commands::lock,
             commands::vault_has_passphrase,

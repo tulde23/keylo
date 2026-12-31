@@ -99,6 +99,8 @@ pub async fn panic_remove_devices(window: WebviewWindow, app: AppHandle, state: 
 pub struct RekeyReport {
     /// Windows Hello / Touch ID unlock was turned off (it unlocked the old key): set it up again.
     hello_removed: bool,
+    /// The emergency code was cancelled (it wrapped the old key): make a new one.
+    emergency_code_removed: bool,
 }
 
 /// Step 3, at lock: a new vault key under a new passphrase, every secret re-encrypted, then Keylo
@@ -114,7 +116,7 @@ pub async fn panic_rekey(window: WebviewWindow, state: State<'_, AppState>, pass
     let report = tauri::async_runtime::spawn_blocking(move || {
         let r = keylo_platform::rotate_vault_key(&passphrase).map_err(err)?;
         panic::rekeyed_in(&keylo_core::paths::data_dir()).map_err(err)?;
-        Ok::<_, String>(RekeyReport { hello_removed: r.hello_removed })
+        Ok::<_, String>(RekeyReport { hello_removed: r.hello_removed, emergency_code_removed: r.emergency_code_removed })
     })
     .await
     .map_err(|e| e.to_string())??;

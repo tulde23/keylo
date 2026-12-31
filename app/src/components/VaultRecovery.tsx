@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowLeft, CloudDownload, FileArchive, FolderOpen, LifeBuoy, PlusCircle } from "lucide-react";
 import { api, message, type AppInfo, type VaultProblem } from "../api";
+import { EmergencyUnlockForm } from "./EmergencyCode";
 
 /** Why the screen is showing: a problem with the vault, or a forgotten master passphrase. */
 export type RecoveryReason = VaultProblem | { kind: "forgot"; canRestoreFromSync: boolean; message?: string; file?: string | null };
@@ -28,7 +29,7 @@ const WHAT_HAPPENED: Record<RecoveryReason["kind"], { title: string; body: strin
   },
 };
 
-type Step = "choose" | "backup" | "confirm-new" | "done";
+type Step = "choose" | "backup" | "confirm-new" | "emergency" | "done";
 
 /** The way back when the vault is missing, damaged, untrusted or its key is gone (or the passphrase is forgotten). */
 export default function VaultRecovery({ info, reason, onDone, onBack }: {
@@ -46,6 +47,11 @@ export default function VaultRecovery({ info, reason, onDone, onBack }: {
   const [password, setPassword] = useState("");
   const [result, setResult] = useState<string[]>([]);
   const what = WHAT_HAPPENED[reason.kind];
+  // A forgotten passphrase: the vault's emergency code, if it has one, opens it without starting over.
+  const [hasCode, setHasCode] = useState(false);
+  useEffect(() => {
+    if (reason.kind === "forgot") api.emergencyCodeState().then((s) => setHasCode(s.has)).catch(() => setHasCode(false));
+  }, [reason.kind]);
 
   const attempt = async (work: () => Promise<string[]>) => {
     if (busy) return;
@@ -100,7 +106,7 @@ export default function VaultRecovery({ info, reason, onDone, onBack }: {
     <main className="lock-screen">
       <div className="lock-card recovery-card">
         <AlertTriangle size={40} className="recovery-icon" />
-        <h1>{step === "done" ? "You're back in" : what.title}</h1>
+        <h1>{step === "done" ? "You're back in" : step === "emergency" ? "Use your emergency code" : what.title}</h1>
 
         {step === "choose" && (
           <>
@@ -111,18 +117,26 @@ export default function VaultRecovery({ info, reason, onDone, onBack }: {
             </p>
             <p className="muted">Choose a way back. Each one keeps your old vault file aside. Nothing is deleted.</p>
             <div className="recovery-options">
+              {hasCode && (
+                <button className="button primary large" onClick={() => { setError(null); setStep("emergency"); }} disabled={busy}>
+                  <LifeBuoy size={18} /> Use your emergency code
+                </button>
+              )}
               {reason.canRestoreFromSync && (
-                <button className="button primary large" onClick={fromSync} disabled={busy}>
+                <button className={`button large${hasCode ? "" : " primary"}`} onClick={fromSync} disabled={busy}>
                   <CloudDownload size={18} /> {busy ? "Restoring…" : "Restore from sync"}
                 </button>
               )}
-              <button className={`button large${reason.canRestoreFromSync ? "" : " primary"}`} onClick={pickBackup} disabled={busy}>
+              <button className={`button large${reason.canRestoreFromSync || hasCode ? "" : " primary"}`} onClick={pickBackup} disabled={busy}>
                 <FileArchive size={18} /> Restore from a backup file
               </button>
               <button className="button large" onClick={() => setStep("confirm-new")} disabled={busy}>
                 <PlusCircle size={18} /> Start a new vault
               </button>
             </div>
+            {hasCode && (
+              <p className="muted small">Your emergency code opens this vault as it is, with nothing to restore. It works once.</p>
+            )}
             {reason.canRestoreFromSync && (
               <p className="muted small">Restore from sync makes a new vault and brings back everything from your other devices. It never deletes anything on them.</p>
             )}
@@ -155,6 +169,10 @@ export default function VaultRecovery({ info, reason, onDone, onBack }: {
               Back
             </button>
           </form>
+        )}
+
+        {step === "emergency" && (
+          <EmergencyUnlockForm onUnlocked={onDone} onBack={() => setStep("choose")} />
         )}
 
         {step === "confirm-new" && (

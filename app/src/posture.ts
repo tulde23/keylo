@@ -16,6 +16,7 @@ export const PLAIN_CHECK: Record<string, string> = {
   "program-reads": "Programs ask each time",
   "at-rest": "Sealed on disk",
   "master-passphrase": "Master passphrase",
+  "emergency-code": "Emergency code",
   "access-keys": "Scoped agent keys",
   "agent-exposure": "Secrets with limits",
   "ambient-unlock": "No standing unlock",

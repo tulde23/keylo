@@ -92,7 +92,7 @@ export const HELP = {
   },
   "settings.general": {
     title: "Passphrase & unlock",
-    text: "Your master passphrase, and unlocking the vault with it or with your fingerprint or face.",
+    text: "Your master passphrase, unlocking the vault with it or with your fingerprint or face, and an emergency code for when you can't do either.",
     doc: "security/unlocking",
   },
   "settings.appearance": {

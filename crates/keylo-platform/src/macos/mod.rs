@@ -454,6 +454,15 @@ pub(crate) fn set_passphrase(current: Option<&str>, new: Option<&str>) -> Result
     vault().set_passphrase(current, new)
 }
 
+/// The vault an emergency code unlocks (emergency_code.rs): the Keychain vault, never the headless
+/// file vault, which has its own passphrase and no master passphrase on top.
+pub(crate) fn vault_for_emergency_code() -> Option<&'static SqliteVault> {
+    match kind() {
+        Some(StoreKind::File) => None,
+        _ => Some(vault()),
+    }
+}
+
 /// What's wrong with the vault in use, if anything.
 pub(crate) fn health() -> Option<(keylo_core::vault_marker::Problem, String)> {
     match file_vault() {

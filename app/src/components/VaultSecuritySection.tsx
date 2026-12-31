@@ -3,6 +3,7 @@ import { Eye, EyeOff, KeyRound, LifeBuoy, LockKeyhole, ScanFace, ShieldPlus, Tra
 import { api } from "../api";
 import type { Run } from "../App";
 import { BackupDialog } from "./BackupSection";
+import { EmergencyCodeCard } from "./EmergencyCode";
 import { PrintPassphraseButton } from "./PaperExport";
 import { Modal, useToast } from "./ui";
 
@@ -22,8 +23,11 @@ export default function VaultSecuritySection({ run, platform, verifierName }: { 
   const [backupPath, setBackupPath] = useState<string | null>(null);
   const toast = useToast();
   const [score, setScore] = useState<Score | null>(null);
+  // Bumped on every refresh, so the emergency code card reads its state again (a passphrase change cancels the code).
+  const [checked, setChecked] = useState(0);
 
   const refresh = () => {
+    setChecked((n) => n + 1);
     run(() => api.vaultHasPassphrase()).then((h) => h !== undefined && setHas(h));
     api.passphraseScore().then(setScore).catch(() => setScore(null));
     api.helloAvailable().then(setHelloOk).catch(() => setHelloOk(false));
@@ -101,6 +105,7 @@ export default function VaultSecuritySection({ run, platform, verifierName }: { 
           </div>
         </div>
       )}
+      {has && <EmergencyCodeCard run={run} verifierName={verifierName} refresh={checked} />}
       {nudge && (
         <div className="notice" style={{ marginTop: 16, display: "flex", gap: 10, alignItems: "flex-start" }}>
           <LifeBuoy size={18} style={{ flexShrink: 0, marginTop: 2 }} />
@@ -161,6 +166,9 @@ function PassphraseDialog({ mode, run, score, helloOn, verifier, onClose, onDone
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState(false);
   const [saved, setSaved] = useState(false);
+  // Any change here cancels the emergency code (it wrapped the old key, or sat on the passphrase): say so first.
+  const [hasCode, setHasCode] = useState(false);
+  useEffect(() => { api.emergencyCodeState().then((s) => setHasCode(s.has)).catch(() => {}); }, []);
 
   const generate = async () => {
     const p = await run(() => api.generatePassphrase(6));
@@ -196,7 +204,7 @@ function PassphraseDialog({ mode, run, score, helloOn, verifier, onClose, onDone
           Keylo can't recover your passphrase. If you forget it, the vault can't be opened. Print it or write it down,
           and keep the paper somewhere safe, like a locked safe, away from this computer.
         </p>
-        {mode === "change" && <p className="muted small-text">Shred any paper with your old passphrase.</p>}
+        {mode === "change" && <p className="muted small-text">Shred any paper with your old passphrase{hasCode ? " and your old emergency code. Make a new code below" : ""}.</p>}
       </Modal>
     );
   }
@@ -236,6 +244,7 @@ function PassphraseDialog({ mode, run, score, helloOn, verifier, onClose, onDone
           </>
         )}
         {mode === "remove" && <p className="muted small-text">The vault will open with your {"Windows"} account alone again.</p>}
+        {hasCode && <p className="muted small-text">Your emergency code stops working.{mode === "remove" ? "" : " Make a new one afterward and print it."}</p>}
         {score && <p className={`score-impact-line ${mode}`}>{impactText(mode, score, helloOn, verifier)}</p>}
         {needsNew && <p className="muted small-text">Without this passphrase the vault can't be opened on another machine. Keep it somewhere safe.</p>}
         <button type="submit" hidden />

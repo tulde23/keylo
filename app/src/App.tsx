@@ -38,6 +38,7 @@ import { CliInstallCard } from "./components/CommandLineSection";
 import { AlertTriangle, Images, Pause, Play, X } from "lucide-react";
 import UpdateNotice from "./components/UpdateNotice";
 import RekeyDialog from "./components/RekeyDialog";
+import { AfterEmergencyUnlock } from "./components/EmergencyCode";
 import BrowserLinkPrompt from "./components/BrowserLinkPrompt";
 import BrowserConsentPrompt from "./components/BrowserConsentPrompt";
 import { Modal, ToastProvider, useToast } from "./components/ui";
@@ -602,13 +603,15 @@ function Shell() {
       />
       <PolicyBanner run={run} onOpenSecret={paletteActions.openSecret} />
       {view === "home" && info && <CliInstallCard run={run} platform={info.platform} />}
+      {info && <AfterEmergencyUnlock unlocked={unlockedNow} verifierName={info.verifierName} run={run} />}
       {rekey && (
         <RekeyDialog required={rekey === "required"} onCancel={() => setRekey(null)}
-          onDone={async (helloRemoved) => {
+          onDone={async (helloRemoved, emergencyCodeRemoved) => {
             setRekey(null);
             setSecrets([]);
             setSelected(null);
             if (helloRemoved) toast(`New vault key in place. Set up ${info.verifierName} unlock again in Settings.`);
+            if (emergencyCodeRemoved) toast("Your emergency code no longer works. Make a new one in Settings → Passphrase & unlock.");
             setStatus(await api.status());
           }} />
       )}

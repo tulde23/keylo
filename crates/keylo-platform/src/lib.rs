@@ -18,6 +18,12 @@ pub mod app_icons;
 // headless file vault stays in linux/vault.rs).
 #[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android", target_os = "ios"))]
 mod sqlite_vault;
+// The emergency code: a printed code that unlocks a master-passphrase vault (Windows, macOS).
+mod emergency_code;
+pub use emergency_code::{
+    cancel_vault_emergency_code, emergency_code_supported, new_vault_emergency_code, unlock_vault_emergency, vault_emergency_code_made,
+    vault_has_emergency_code,
+};
 #[cfg(windows)]
 mod hello_key;
 #[cfg(windows)]
@@ -261,12 +267,21 @@ pub fn unlock_vault(passphrase: Option<&str>) -> keylo_core::Result<bool> {
 /// Sets, changes or removes the vault's master passphrase (Windows/macOS). `current` must match when
 /// given; it's required to remove one, and may be None to set or change one while the vault is
 /// unlocked. `new` of None removes it. Setting or changing it replaces the vault key, which removes
-/// any Windows Hello / Touch ID unlock (check [`vault_has_hello`] first to tell the user).
+/// any Windows Hello / Touch ID unlock (check [`vault_has_hello`] first to tell the user) and cancels
+/// the emergency code (check [`vault_has_emergency_code`]); removing it does both too.
 pub fn set_vault_passphrase(current: Option<&str>, new: Option<&str>) -> keylo_core::Result<()> {
-    #[cfg(windows)]
-    return windows_platform::set_passphrase(current, new);
-    #[cfg(target_os = "macos")]
-    return macos::set_passphrase(current, new);
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let had_code = vault_has_emergency_code().unwrap_or(false);
+        #[cfg(windows)]
+        windows_platform::set_passphrase(current, new)?;
+        #[cfg(target_os = "macos")]
+        macos::set_passphrase(current, new)?;
+        if had_code {
+            emergency_code::note_cancelled_by_passphrase(new.is_none());
+        }
+        Ok(())
+    }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (current, new);
@@ -280,6 +295,9 @@ pub struct RotateReport {
     /// A Windows Hello / Touch ID unlock was on and has been removed: it wrapped the old key, so it
     /// has to be set up again.
     pub hello_removed: bool,
+    /// An emergency code was set up and has been cancelled: it wrapped the old key (or sat on the
+    /// passphrase that was removed). A new one can be made in Settings.
+    pub emergency_code_removed: bool,
 }
 
 /// Replaces the vault key (Windows/macOS) with a new random one, sealing every secret again under
@@ -287,15 +305,17 @@ pub struct RotateReport {
 /// its wrapped key, with the old passphrase opens nothing written after this. The vault must be
 /// unlocked; the current passphrase isn't needed. It stays unlocked in this process under the new
 /// key, and other Keylo processes have to unlock again; call [`lock_store`] to lock it here too.
-/// Any Windows Hello / Touch ID unlock is removed (see [`RotateReport::hello_removed`]).
+/// Any Windows Hello / Touch ID unlock is removed (see [`RotateReport::hello_removed`]), and so is
+/// the emergency code ([`RotateReport::emergency_code_removed`]).
 pub fn rotate_vault_key(new_passphrase: &str) -> keylo_core::Result<RotateReport> {
     #[cfg(any(windows, target_os = "macos"))]
     {
         // Passphrase set and change replace the key; with no current passphrase given, the unlocked
         // key is used.
         let had_hello = vault_has_hello()?;
+        let had_code = vault_has_emergency_code()?;
         set_vault_passphrase(None, Some(new_passphrase))?;
-        Ok(RotateReport { hello_removed: had_hello })
+        Ok(RotateReport { hello_removed: had_hello, emergency_code_removed: had_code })
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {

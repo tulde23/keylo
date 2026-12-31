@@ -14,8 +14,9 @@ Keylo opens locked. Choose **Unlock** (or press Enter) for your identity check. 
 when your screen locks, and when your session ends.
 
 With a master passphrase, the unlock screen has a **Forgot your passphrase?** link. Nobody can
-recover a forgotten passphrase, but the link shows your ways back: restore from sync or from a
-backup file onto a new vault, or start a new vault. The old vault file is always kept.
+recover a forgotten passphrase, but the link shows your ways back: your
+[emergency code](/docs/reference/configuration/#emergency-code) if you made one, restore from sync or
+from a backup file onto a new vault, or start a new vault. The old vault file is always kept.
 
 ### When the vault can't open
 
@@ -343,7 +344,7 @@ Settings' sections are grouped under **You**, **Data**, **Connections** and **He
 | Section | What's there |
 |---|---|
 | Security profile | Your [security profile](/docs/security-profile/) (Relaxed to Paranoid) and what it sets, **How will you use Keylo?**, and under **Fine-tune**: when to check it's you, session length, how long changes from the keylo command go through without asking, clipboard timeout, how long to keep the activity log, and whether shortcuts start apps without asking |
-| Passphrase & unlock (Windows, macOS) | The master passphrase and what it does to your score, and unlocking with Windows Hello or Touch ID instead of typing it |
+| Passphrase & unlock (Windows, macOS) | The master passphrase and what it does to your score, unlocking with Windows Hello or Touch ID instead of typing it, and your [emergency code](/docs/reference/configuration/#emergency-code) |
 | Appearance | Light, dark or match your system, and one of ten color themes. With [sync](/docs/sync/), the color theme applies on all your devices; light or dark stays per device. |
 | Website icons | Gets the site's own icon for every secret that has a website and no icon yet. You look them over before any is kept. See [Icons for many secrets at once](/docs/organize/#icons-for-many-secrets-at-once). |
 | Access keys | Keys that let agents use secrets, and how keys work |

@@ -99,8 +99,8 @@ If you didn't, treat it as a warning, restore from sync or a backup, and conside
 The vault is there, but the key that opens it is gone. On Windows that shows as "Couldn't open
 Keylo's vault". On a Mac or Linux it's "Keylo's vault key is missing". On a phone, "This phone's key
 for Keylo is missing" or "was invalidated". Keylo won't make a new key by itself, because a new key
-can never open the old vault. A master passphrase doesn't help here: it sits inside the
-operating system's protection, not beside it. Restore from sync or a backup, or start a new vault.
+can never open the old vault. A master passphrase or an emergency code doesn't help here: both sit
+inside the operating system's protection, not beside it. Restore from sync or a backup, or start a new vault.
 
 ## Things that lose your vault's key
 

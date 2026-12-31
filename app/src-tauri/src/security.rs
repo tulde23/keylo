@@ -18,6 +18,7 @@ fn env() -> PostureEnv {
         keylo_platform::store_status(),
     );
     env.biometric_unlock_chip_bound = keylo_platform::vault_hello_chip_bound();
+    env.emergency_code = keylo_platform::vault_has_emergency_code().unwrap_or(false);
     env
 }
 

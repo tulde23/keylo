@@ -12,8 +12,8 @@ import { PrintPassphraseButton } from "./PaperExport";
 export default function RekeyDialog({ required, onDone, onCancel }: {
   /** Keylo locked without it: it has to happen now. */
   required: boolean;
-  /** The key was replaced and Keylo locked. */
-  onDone: (helloRemoved: boolean) => void;
+  /** The key was replaced and Keylo locked; what was turned off with the old key. */
+  onDone: (helloRemoved: boolean, emergencyCodeRemoved: boolean) => void;
   /** Only when not required: don't lock after all. */
   onCancel: () => void;
 }) {
@@ -31,7 +31,7 @@ export default function RekeyDialog({ required, onDone, onCancel }: {
     setError(null);
     try {
       const r = await api.panicRekey(pass);
-      onDone(r.helloRemoved);
+      onDone(r.helloRemoved, r.emergencyCodeRemoved);
     } catch (e) {
       setError(message(e));
       setBusy(false);
