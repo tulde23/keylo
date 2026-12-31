@@ -63,7 +63,8 @@ The computer you're on stays unlocked so you can keep going. **When you lock, Ke
 vault key.** You choose a new passphrase, Keylo encrypts every secret again with a new key, and then
 it locks. If Keylo locks some other way first (your screen locks, the session runs out, or you quit
 Keylo), it asks for the new passphrase right after you unlock. Windows Hello or Touch ID unlock is
-turned off, because it unlocked the old key. Set it up again in **Settings**.
+turned off and your [security keys](/docs/security-keys/) are removed, because they unlocked the old
+key. Set them up again in **Settings**.
 
 ## 2. Remove your other devices
 

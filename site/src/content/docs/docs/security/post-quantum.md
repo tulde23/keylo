@@ -19,6 +19,11 @@ keeps it until such a computer exists. So what matters is which protections rely
   a device, the key is sent to it encrypted with **X25519 plus ML-KEM-768**, so a recorded copy can't
   be opened later. Device files are signed with Ed25519: a future quantum computer could forge a
   signature, but that's an attack at that time, not on data recorded today.
+- **Unlock with a security key**: the key that opens the vault comes from HMAC-SHA-256 inside the
+  security key, over a salt stored in the vault. Nothing on the disk is protected by public-key
+  cryptography, so a copied disk gives a quantum computer nothing to work on. (The key's PIN
+  protocol uses ECDH P-256 over the USB connection, so that part would need someone recording the
+  connection itself while you unlock.)
 - **Keylo's own HTTPS**: update checks and downloads, and `call_with_secrets` requests, use TLS with
   the hybrid **X25519MLKEM768** key exchange (classical X25519 plus ML-KEM-768, the NIST post-quantum
   standard). With a server that doesn't support it, the connection falls back to classical X25519.
