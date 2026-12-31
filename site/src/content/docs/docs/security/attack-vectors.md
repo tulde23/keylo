@@ -49,7 +49,9 @@ The thief has your disk, or a copy of it.
   deletes expired ones on every start and every 30 seconds while the app runs. It lasts 15 minutes by
   default and never more than 60.
 - **What's left:** without a master passphrase, the vault is only as strong as your OS password. A
-  weak passphrase can be guessed offline.
+  weak passphrase can be guessed offline. An [emergency code](/docs/reference/configuration/#emergency-code)
+  is a second way past the passphrase: whoever has the paper and can sign in as you can open the
+  vault once. It's 150 random bits, so it can't be guessed.
 - **Harden:** `keylo passphrase set` with a long passphrase, and full-disk encryption (BitLocker,
   FileVault, LUKS).
 

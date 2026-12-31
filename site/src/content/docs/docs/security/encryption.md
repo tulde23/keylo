@@ -256,6 +256,31 @@ the next time you unlock with Hello, with no extra prompt. If the TPM is cleared
 with the passphrase and turn Hello unlock on again. A PC without a usable TPM keeps the
 signature-only key.
 
+### The emergency code
+
+With a passphrase set, you can also make an [emergency code](/docs/reference/configuration/#emergency-code):
+a third wrap of the vault key, for when the passphrase is forgotten and the Hello or Touch ID key is
+gone too.
+
+- **The code** is 30 random Crockford base32 characters
+  (150 bits) plus 2 check characters, printed as 8 groups of 4. The check characters are 10 bits of
+  SHA-256 over the 30, so a typo is caught before the vault is tried. Case, spaces, dashes and the
+  look-alikes I, L and O don't matter.
+- **The wrap** is the vault key sealed with AES-256-GCM under
+  `HKDF-SHA256(salt, code, "keylo:vault:emergency-kek:v1")`, with a random 16-byte salt that's also
+  in the associated data. There's no slow key derivation such as Argon2id: the code is 150 random
+  bits, not a chosen password, so stretching it would only add waiting. The wrap is stored in
+  `keylo.db` (meta `emergency`) and sealed by the operating system on top, like the passphrase wrap,
+  so it opens only for your account on this computer. Keylo never stores the code itself.
+- **One at a time, used once.** A new code replaces the wrap. An unlock with the code checks the key
+  it gets against the vault's integrity record, removes the wrap in the same transaction, and only
+  then shares the unlock with the CLI. A wrap that doesn't match the current key is refused and
+  nothing is unlocked.
+- **Replaced with the key.** Setting or changing the passphrase, and the panic button, replace the
+  vault key and remove the wrap in the same transaction. Removing the passphrase removes it too.
+- **Never copied.** The wrap isn't in backups or sync, which carry your secrets, not the vault file.
+  The code is never logged. The activity log records when a code is made, cancelled or used.
+
 ### The vault file (servers and SSH)
 
 On Linux without a keyring (servers, containers, WSL), and on macOS over SSH, Keylo uses a vault file

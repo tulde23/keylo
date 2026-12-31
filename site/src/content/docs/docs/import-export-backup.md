@@ -326,6 +326,10 @@ Anyone who reads the paper can sign in as you. Keep it locked away. When you cha
 passwords, print a new copy and shred the old one.
 :::
 
+Your [emergency code](/docs/reference/configuration/#emergency-code) isn't on this page. Keylo shows
+it only once, when you make it, and prints it then on a page of its own. Keep that page with your
+paper copy.
+
 ## Print your master passphrase
 
 When you set or change your master passphrase in the desktop app, Keylo offers to print it before
@@ -333,13 +337,16 @@ you go on. When you make a backup on your phone, **The backup you just made** ha
 password**. The page holds only that one password, with the date, so you can keep it apart from the
 computer or the backup file.
 
+When you make an [emergency code](/docs/reference/configuration/#emergency-code), Keylo offers to
+print it the same way.
+
 ### Restore onto a fresh vault
 
 If your vault is missing, damaged, or you can't unlock it, Keylo's recovery screen does this for
 you. Choose **Restore from a backup file**, pick the file and type its password. Keylo checks the
 password first. Then it keeps the old vault file aside (as `keylo.db.damaged-<time>`, or `vault.db.damaged-<time>` on Linux), starts a new
 vault and restores the backup into it. On the desktop unlock screen, **Forgot your passphrase?**
-leads to the same choice. On a phone, the lock screen offers it.
+leads to the same choice, and to your emergency code if you made one. On a phone, the lock screen offers it.
 
 From a terminal:
 

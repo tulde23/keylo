@@ -44,6 +44,36 @@ Keep a [backup](/docs/import-export-backup/#backups) or use [sync](/docs/sync/) 
 screen's **Forgot your passphrase?** link shows the ways back.
 :::
 
+### Emergency code
+
+An emergency code is a printed way back in, for when you forget your passphrase and Windows Hello or
+Touch ID stops working too. It's optional.
+
+- **Make one:** **Settings → Passphrase & unlock → Emergency code → Make a code**. Keylo shows it
+  once and keeps no copy. Choose **Print it** and keep the page with your
+  [paper copy](/docs/import-export-backup/#print-a-paper-copy), somewhere safe and away from the
+  computer.
+- **Use it:** on the unlock screen, choose **Forgot your passphrase?**, then **Use your emergency
+  code**. In a terminal, run `keylo unlock --emergency-code`. Capital letters, spaces and dashes don't
+  matter, and a typo is caught before Keylo tries it.
+- **It works once.** After you unlock with it, Keylo asks you to make a new code and print it. If you
+  forgot your passphrase, choose a new one first. If you skip it, you have no code until you make one.
+- **One at a time.** Making a new code cancels the old one. Setting, changing or removing your
+  passphrase cancels it too, and so does the [panic button](/docs/panic-button/). Keylo tells you when
+  that happens, and the [Security screen](/docs/desktop-app/#security) says when you have none.
+
+The code opens the vault on this computer only, for your account. It doesn't help on a new computer,
+or if your account's own key is lost (see
+[Things that lose your vault's key](/docs/reference/troubleshooting/#things-that-lose-your-vaults-key)).
+For those, keep [sync](/docs/sync/) or a [backup](/docs/import-export-backup/#backups). Emergency codes
+are for Windows and macOS. On Linux, the vault opens with your desktop keyring and has no master
+passphrase, so there's nothing for a code to replace.
+
+:::caution
+Anyone with the page who can sign in to your computer as you can open the vault. Keep it locked
+away, and shred it when it stops working.
+:::
+
 ## Environment variables
 
 | Variable | What it's for |

@@ -78,13 +78,13 @@ List secret types and their fields.
 ### `keylo get`
 
 ```
-keylo get NAME [--clip] [--out FILE] [--field F] [--both]
+keylo get NAME [--clip] [--out FILE] [--field F] [--both] [--reason TEXT]
 ```
 
-Print the value (a typed secret's main field, or `--field F`: one of its type's fields or a custom field's name).
+Print the value (a typed secret's main field, or `--field F`: one of its type's fields or a custom field's name). An AI agent must give `--reason`: Keylo's approval window shows it.
 
 ```
-keylo get NAME NAME... --json
+keylo get NAME NAME... --json [--reason TEXT]
 ```
 
 Read several values with one approval (one prompt, not one each), printed as one JSON object keyed by the names as you gave them. Use `name:field` for a field and `name@env` for an environment.
@@ -100,13 +100,13 @@ A login's current two-factor code; `--set` stores its setup key; `--remove` dele
 ### `keylo set`
 
 ```
-keylo set NAME [--category C] [--username U] [--notes N] [--file FILE]
+keylo set NAME [--category C] [--username U] [--notes N] [--file FILE] [--reason TEXT]
 ```
 
-Add or update (value is prompted, piped, or read from FILE).
+Add or overwrite (value is prompted, piped, or read from FILE). The approval says which. An AI agent must give `--reason`.
 
 ```
-keylo set NAME --type T [--field F=V]... [--category C] [--notes N]
+keylo set NAME --type T [--field F=V]... [--category C] [--notes N] [--reason TEXT]
 ```
 
 Add a typed secret (the main secret field is prompted).
@@ -233,14 +233,15 @@ Guide: [How agents use secrets](/docs/agents/).
 ### `keylo run`
 
 ```
-keylo run --env VAR=NAME [--file VAR=NAME]... [--reveal] -- CMD [ARGS] | --check
+keylo run --env VAR=NAME [--file VAR=NAME]... [--reveal] [--reason TEXT] -- CMD [ARGS] | --check
 ```
 
 Run CMD with secrets as environment variables; `--file` writes one to a temp file and sets VAR to its path (use it for a file's contents, such as a PEM key or a service-account JSON: variables are inherited by every program CMD starts).
 
 - Secret values are redacted from the output, as they are and base64-, hex-, URL- or JSON-encoded; `--reveal` shows them (warned and audited; never for an access key).
 - `--check` confirms each value arrives without running anything.
-- Started by an AI agent (or with no terminal), it asks for a fresh check instead of riding your unlock.
+- Started by an AI agent (or with no terminal), it never rides your unlock: Keylo's approval window shows the secrets, the command and the reason, and asks for a fresh check.
+- An AI agent must give `--reason`; without one Keylo refuses.
 
 `NAME:FIELD` maps one field (`prod-db:password`), or a custom field by its name (`bank:Member` number); `NAME@ENV` picks a per-environment link.
 
@@ -690,6 +691,14 @@ Turn settings protection off (your identity check); deleting its files or key do
 
 Unlock or lock the vault, show status, print the version.
 
+### `keylo unlock`
+
+```
+keylo unlock --emergency-code [--password-stdin]
+```
+
+Unlock a vault with a master passphrase using your printed emergency code instead, when you forget the passphrase and Windows Hello / Touch ID unlock stops working too. The code works once: make a new one in the Keylo app right after (Settings → Passphrase & unlock → Emergency code).
+
 ### `keylo audit`
 
 ```
@@ -734,7 +743,7 @@ Read a help topic (overview, at-rest, presence-gate, agent-access, command-isola
 keylo passphrase set | change | remove
 ```
 
-Master passphrase for the vault, on top of your OS account (needed on a copied disk). Set and change also replace the vault key, and turn off Windows Hello / Touch ID unlock until you set it up again.
+Master passphrase for the vault, on top of your OS account (needed on a copied disk). Set and change also replace the vault key, and turn off Windows Hello / Touch ID unlock until you set it up again; set, change and remove all cancel your emergency code.
 
 ### `keylo config`
 
