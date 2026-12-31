@@ -712,7 +712,8 @@ const keyloView = (() => {
       note,
       el("div", { className: "actions" }, use, copyButton),
       extra,
-      hint ? el("span", { className: "us", textContent: hint }) : null));
+      hint ? el("span", { className: "us", textContent: hint }) : null,
+      canFill && page && page.alias && !(blocked && !blocked.consentable) ? aliasSection() : null));
     suggestExtra = extra;
     await generate();
     (use && !use.disabled ? use : copyButton).focus();
@@ -766,15 +767,72 @@ const keyloView = (() => {
     }
   }
 
-  async function copyText(e) {
-    if (!suggestion || !(await allowed(e))) return;
+  // ------------------------------------------------------------------ a new email alias
+
+  /**
+   * "Use a new email alias", under a suggested password when you've connected an alias service in
+   * Keylo. Keylo makes the address with the service's key (this page never sees the key) and fills
+   * it into the form's email field.
+   */
+  function aliasSection() {
+    const service = String(page.alias);
+    const address = el("span", { className: "pw mono", textContent: "" });
+    const box = el("div", { className: "pwbox" }, address);
+    box.hidden = true;
+    const copyIt = el("button", { className: "btn2", type: "button", textContent: "Copy", onclick: (e) => copyText(e, address.textContent) });
+    copyIt.hidden = true;
+    const make = el("button", { className: "btn2 wide", type: "button", textContent: "Use a new email alias" });
+    const note = el("span", { className: "us", textContent: `Makes a new ${service} address for ${page.site || "this site"} and fills it in the form's email field.` });
+    make.onclick = (e) => useAlias(e, { make, copyIt, box, address, note });
+    return el("div", { className: "suggest alias" },
+      el("div", { className: "lbl", textContent: "Email alias" }),
+      box,
+      el("div", { className: "actions" }, make, copyIt),
+      note);
+  }
+
+  async function useAlias(e, ui, consent) {
+    if (busy || !(await allowed(e)) || busy) return;
+    busy = true;
+    ui.make.disabled = true;
+    say(`Asking ${page.alias} for a new address. Confirm in Keylo if it asks.`);
     try {
-      const r = await send("copy-text", { text: suggestion.password });
+      const r = await send("use-alias", { consent });
+      ui.address.textContent = r.email;
+      ui.box.hidden = false;
+      ui.copyIt.hidden = false;
+      ui.make.hidden = true; // one address per click: a second click would make another one
+      ui.note.textContent = `Made with ${r.service || page.alias}. Mail to it reaches your inbox.`;
+      if (r.filled) say(`Filled ${r.email} in the email field.`);
+      else say(`Made ${r.email}, but Keylo couldn't fill it: ${r.why || "the page didn't respond."} Copy it instead.`, true);
+    } catch (err) {
+      if (err.needsConsent && !consent) {
+        busy = false;
+        say("This page is flagged. Keylo is asking you in its window.");
+        try {
+          const { consent: id } = await send("consent", { kind: "new-alias" });
+          return useAlias(e, ui, id || undefined);
+        } catch (err2) {
+          ui.make.disabled = false;
+          return say(err2.message, true);
+        }
+      }
+      ui.make.disabled = false;
+      say(err.message, true);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function copyText(e, text = suggestion && suggestion.password) {
+    if (!text || !(await allowed(e))) return;
+    try {
+      const r = await send("copy-text", { text });
       say(`Copied. Keylo clears the clipboard in ${r.seconds || 30} seconds.`);
     } catch {
       // Keylo isn't running or linked: copy from here (the browser can't clear it later).
       try {
-        await navigator.clipboard.writeText(suggestion.password);
+        await navigator.clipboard.writeText(text);
         say("Copied. Keylo isn't open, so it can't clear the clipboard later. Paste it soon.");
       } catch (err) {
         say(err.message, true);

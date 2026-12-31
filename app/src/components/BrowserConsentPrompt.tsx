@@ -45,6 +45,7 @@ export default function BrowserConsentPrompt() {
   const verb = request.action === "copy" ? "Copy" : "Fill";
   const what =
     request.action === "new-password" ? "a new password Keylo suggested"
+    : request.action === "new-alias" ? "a new email alias"
     : request.action === "copy" ? `'${request.name}' (to copy it)`
     : `'${request.name}'`;
 
