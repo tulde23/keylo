@@ -213,10 +213,13 @@ jobs:
             --data-urlencode "refresh_token=$REFRESH_TOKEN" --data-urlencode grant_type=refresh_token | jq -r .access_token)
           echo "::add-mask::$token"
           item="publishers/$PUBLISHER_ID/items/$ITEM_ID"
-          # Verified uploads: the signed CRX, never the zip (the store would refuse it).
+          # Verified uploads: the signed CRX, never the zip (the store would refuse it). Without the
+          # X-Goog-Upload headers the store reads the body as a zip and answers PKG_MUST_UPDATE_AS_CRX
+          # (https://developer.chrome.com/docs/webstore/using-api).
           api=https://chromewebstore.googleapis.com
           # The store's own message on an error (--fail-with-body), e.g. a version still in review.
           upload=$(curl -sS --fail-with-body -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/octet-stream" \
+            -H "X-Goog-Upload-Protocol: raw" -H "X-Goog-Upload-File-Name: keylo-$VERSION-browser-chrome-store.crx" \
             --data-binary "@$RUNNER_TEMP/keylo-$VERSION-browser-chrome-store.crx" "$api/upload/v2/$item:upload") \
             || { echo "$upload"; echo "::error::The Chrome Web Store refused the upload"; exit 1; }
           echo "$upload" | jq .
