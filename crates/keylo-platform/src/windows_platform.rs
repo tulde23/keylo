@@ -84,6 +84,11 @@ pub(crate) fn set_passphrase(current: Option<&str>, new: Option<&str>) -> Result
     v.set_passphrase(current, new)
 }
 
+/// The vault an emergency code unlocks (emergency_code.rs), once the platform is installed.
+pub(crate) fn vault_for_emergency_code() -> Option<&'static SqliteVault> {
+    VAULT.get().copied()
+}
+
 /// Whether "unlock with Windows Hello" is set up for the vault.
 /// Whether the Hello wrap also needs this PC's TPM (tpm_secret.rs).
 pub(crate) fn hello_chip_bound() -> bool {

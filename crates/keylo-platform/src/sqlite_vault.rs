@@ -23,6 +23,9 @@
 //!   the file or of its wrapped key, with the old passphrase, opens nothing written afterwards. The
 //!   Windows Hello / Touch ID wrap (of the old key) is removed; other processes notice the new
 //!   wrapped key and open again.
+//! - **An emergency code** ([`emergency`]) can wrap the vault key a third way, for when the
+//!   passphrase and Windows Hello / Touch ID are both unavailable. It works once, and goes whenever
+//!   the key is replaced or the passphrase removed.
 //!
 //! Every change is one SQLite transaction (WAL, synchronous=FULL): durable when it returns, and
 //! serialized between the app, the CLI and the MCP server by SQLite's own locking.
@@ -47,6 +50,9 @@ use zeroize::Zeroizing;
 
 use crate::crypto::{open, random_key, seal};
 use crate::RotateReport;
+
+/// The emergency code: another wrap of the vault key, opened by a printed code.
+mod emergency;
 
 /// The schema this build writes. Schema 1 (Keylo 2.0, a weaker manifest) is read and upgraded; a
 /// newer schema is refused rather than rewritten.
@@ -614,10 +620,12 @@ impl SqliteVault {
         tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('guard', ?1)", [b"none".to_vec()]).map_err(db_err)?;
         // The Hello wrap sits on top of the passphrase; removing the passphrase removes it too.
         tx.execute("DELETE FROM meta WHERE key IN ('kdf', 'kdf_salt', 'hello', 'hello_tpm')", []).map_err(db_err)?;
+        // So does the emergency code: it's a way back in when the passphrase is forgotten.
+        let emergency_code_removed = emergency::cancel_in(&tx)?;
         tx.commit().map_err(db_err)?;
         // The passphrase is gone, so the shared session goes too; other processes open with the OS key.
         let _ = std::fs::remove_file(self.session_path());
-        Ok(RotateReport { hello_removed: had_hello })
+        Ok(RotateReport { hello_removed: had_hello, emergency_code_removed })
     }
 
     /// The vault key from the wrapped key in the file and the passphrase `passphrase` (which must be
@@ -732,6 +740,8 @@ impl SqliteVault {
         }
         // The Hello / Touch ID wrap sealed the old key: it can't open the new one, so it goes.
         tx.execute("DELETE FROM meta WHERE key IN ('hello', 'hello_tpm')", []).map_err(db_err)?;
+        // So did the emergency code's wrap.
+        let emergency_code_removed = emergency::cancel_in(&tx)?;
         // Signed with the new MAC key; the counter carries on from where it was (never reset), so the
         // rotated vault is never older than a copy taken before it.
         sign_state(&tx, &new_keys.mac)?;
@@ -747,7 +757,7 @@ impl SqliteVault {
         let _ = conn.execute_batch("VACUUM");
         let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
         *g = Some(Opened { conn, keys: new_keys, stored: new_stored });
-        Ok((RotateReport { hello_removed }, new_key))
+        Ok((RotateReport { hello_removed, emergency_code_removed }, new_key))
     }
 
     /// Whether an "unlock with Windows Hello" wrap is stored for this vault.
@@ -1820,7 +1830,7 @@ mod tests {
         }
         let before_add = derived_key_of(&db, b"keylo:vault:mac-key:v1");
         // Adding a passphrase replaces the key too.
-        assert_eq!(v.change_passphrase(None, Some(PASS)).unwrap(), RotateReport { hello_removed: false });
+        assert_eq!(v.change_passphrase(None, Some(PASS)).unwrap(), RotateReport { hello_removed: false, emergency_code_removed: false });
         let after_add = Connection::open(&db).unwrap();
         assert!(check_state(&after_add, &before_add).is_err(), "the old MAC key no longer verifies the vault");
         drop(after_add);
@@ -1828,7 +1838,7 @@ mod tests {
         assert!(v.has_hello().unwrap());
         // Changing it: the current passphrase is checked, then the key is replaced and Hello removed.
         assert!(v.change_passphrase(Some("not the passphrase"), Some(PASS2)).is_err());
-        assert_eq!(v.change_passphrase(Some(PASS), Some(PASS2)).unwrap(), RotateReport { hello_removed: true });
+        assert_eq!(v.change_passphrase(Some(PASS), Some(PASS2)).unwrap(), RotateReport { hello_removed: true, emergency_code_removed: false });
         assert!(!v.has_hello().unwrap());
         assert_eq!(reads(&v, "Keylo:b"), inline(b"two"));
         let d = v.read_details("keylo:C").unwrap().unwrap();

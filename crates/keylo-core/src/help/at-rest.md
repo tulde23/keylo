@@ -29,6 +29,8 @@ This is the "master password vs. just the OS login" tradeoff the score flags:
 
 It's optional and a real tradeoff — more safety, more friction, and a passphrase you must not lose. The score treats "no master passphrase" as a reasonable default, not a failure.
 
+With a passphrase, you can also make an **emergency code** in Settings → Passphrase & unlock: a printed code that opens the vault once if you forget the passphrase and {{verifier}} unlock stops working too. It wraps the vault key a third way (150 random bits, HKDF and AES‑256‑GCM, under the OS key too), works only on this computer, and is cancelled when it's used, replaced, or when the passphrase changes. Making one is optional; the score only notes when there's none.
+
 ## Passphrase vault (`vault.json`, headless/Linux)
 
 On a headless Linux box, or over SSH on macOS, there's no desktop keystore to hold a key, so Keylo uses a **passphrase‑wrapped file vault**: AES‑256‑GCM with the vault key derived by **PBKDF2‑HMAC‑SHA256 (600,000 iterations)**. Here the passphrase *is* the seal — there's no OS key underneath. At‑rest safety rests entirely on the passphrase's strength, so choose a strong one. The score notes when a vault's iteration count is below the current baseline (re‑saving or changing the passphrase re‑wraps it at full strength).

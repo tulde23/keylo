@@ -38,7 +38,7 @@ type SettingsTab = "profile" | "general" | "about" | "sync" | "headless";
 /** Where each check's setting lives. */
 const SETTING_OF: Record<string, SettingsTab> = {
   "presence-gate": "profile", "session-window": "profile", "program-reads": "profile", "ambient-unlock": "profile",
-  clipboard: "profile", "audit-log": "profile", "master-passphrase": "general", headless: "headless", sync: "sync",
+  clipboard: "profile", "audit-log": "profile", "master-passphrase": "general", "emergency-code": "general", headless: "headless", sync: "sync",
 };
 
 const TOPICS: { slug: string; label: string; desc: string; icon: LucideIcon }[] = [

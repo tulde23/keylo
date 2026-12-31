@@ -83,6 +83,7 @@ const VERBS: Record<string, string> = {
   "app-add": "Added app", "app-update": "Changed app", "app-remove": "Removed app", "app-shortcuts": "Pointed shortcuts back at Keylo for", launch: "Started",
   ssh: "Signed with SSH key", "refused ssh": "Refused an SSH signature with", "ssh-agent": "Changed the SSH agent",
   "headless-add": "Added to the headless set", "headless-remove": "Removed from the headless set", "headless-target": "Headless vault moved to",
+  "emergency-code": "Emergency code",
 };
 
 /** What a change touched, for chips: secrets (or a move's new path), folders, then anything else. */

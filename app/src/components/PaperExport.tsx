@@ -18,6 +18,9 @@ export function PaperExportDialog({ run, onClose }: { run: Run; onClose: () => v
   const [kind, setKind] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<PaperSheet | null>(null);
+  // Where an emergency code exists at all (Windows, macOS), say it isn't on this page.
+  const [codes, setCodes] = useState(false);
+  useEffect(() => { api.emergencyCodeState().then((s) => setCodes(s.supported)).catch(() => {}); }, []);
 
   useEffect(() => {
     run(() => api.paperCandidates()).then((l) => {
@@ -151,6 +154,10 @@ export function PaperExportDialog({ run, onClose }: { run: Run; onClose: () => v
           (1Password, AWS) and passkeys are left out: a passkey can't be typed back in, so keep the account's recovery
           codes instead.
         </p>
+        {codes && <p className="muted small-text">
+          Your emergency code isn't on this page: Keylo shows it only once, when you make it, and prints it then (Settings
+          → Passphrase &amp; unlock). Keep that page with this one.
+        </p>}
       </div>
     </Modal>
   );

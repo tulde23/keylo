@@ -3580,7 +3580,11 @@ pub fn self_path() -> String {
 
 fn unlock(c: &mut Context, args: &Args) -> CliResult<i32> {
     let from_stdin = args.flag("password-stdin");
+    let emergency = args.flag("emergency-code");
     args.throw_on_unknown(None)?;
+    if emergency {
+        unlock_with_emergency_code(from_stdin)?;
+    }
     // A store with its own passphrase (Linux's vault file) first.
     if let Some(message) = keylo_platform::unlock_store()? {
         info(&message);
@@ -3602,6 +3606,26 @@ fn unlock(c: &mut Context, args: &Args) -> CliResult<i32> {
         None => "Verified.".into(),
     });
     Ok(0)
+}
+
+/// `keylo unlock --emergency-code`: opens a master-passphrase vault with its printed emergency code
+/// (read like a password, never from the command line), which is then cancelled.
+fn unlock_with_emergency_code(from_stdin: bool) -> CliResult<()> {
+    if !keylo_platform::emergency_code_supported() || !keylo_platform::vault_has_passphrase()? {
+        usage!("An emergency code opens a vault with a master passphrase, on Windows and macOS. This vault doesn't have one.");
+    }
+    if keylo_platform::unlock_vault(None)? {
+        info("The vault is already unlocked. Your emergency code wasn't used.");
+        return Ok(());
+    }
+    if !keylo_platform::vault_has_emergency_code()? {
+        return Err(keylo_core::Error::msg("This vault has no emergency code. A code stops working once it's used, when the master passphrase is set, changed or removed, and when you make a new one.").into());
+    }
+    let code = terminal::read_password("Emergency code: ", false, from_stdin)?;
+    keylo_platform::unlock_vault_emergency(&code)?;
+    info("Vault unlocked with your emergency code.");
+    info(&color::yellow("That code no longer works. Make a new one now in the Keylo app (Settings → Passphrase & unlock → Emergency code) and print it, or you'll have none."));
+    Ok(())
 }
 
 fn status(c: &Context, args: &Args) -> CliResult<i32> {
@@ -3818,6 +3842,7 @@ fn audit(c: &mut Context, args: &Args) -> CliResult<i32> {
         keylo_platform::store_status(),
     );
     env.biometric_unlock_chip_bound = keylo_platform::vault_hello_chip_bound();
+    env.emergency_code = keylo_platform::vault_has_emergency_code().unwrap_or(false);
 
     if let Some(topic) = explain {
         return match posture::render_help(&topic, &env) {
@@ -3872,9 +3897,14 @@ fn passphrase_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     // Touch ID unlock (it was tied to the old key).
     let had_hello = keylo_platform::vault_has_hello().unwrap_or(false);
     let biometric = if cfg!(target_os = "macos") { "Touch ID" } else { "Windows Hello" };
+    // So does the emergency code (it wrapped the old key, or sat on the passphrase being removed).
+    let had_code = keylo_platform::vault_has_emergency_code().unwrap_or(false);
     let hello_note = || {
         if had_hello {
             info(&format!("{biometric} unlock was turned off. Set it up again to use it."));
+        }
+        if had_code {
+            info("Your emergency code no longer works. Make a new one in the Keylo app (Settings → Passphrase & unlock → Emergency code) and print it.");
         }
     };
     match action.as_str() {

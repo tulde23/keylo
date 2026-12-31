@@ -89,6 +89,10 @@ pub struct PostureEnv {
     /// That unlock also needs a secret sealed to this device's TPM (symmetric, so a future quantum
     /// computer gains nothing from a copied disk). Set by the caller after [`PostureEnv::detect`].
     pub biometric_unlock_chip_bound: bool,
+    /// The vault has an emergency code: a printed code that opens it when the passphrase is forgotten.
+    /// Meaningful only with a master passphrase. Set by the caller after [`PostureEnv::detect`]
+    /// (`keylo_platform::vault_has_emergency_code()`).
+    pub emergency_code: bool,
     /// The passphrase vault's PBKDF2 iteration count, when there is one.
     pub vault_kdf_iterations: Option<u64>,
     pub passphrase_in_env: bool,
@@ -139,6 +143,7 @@ impl PostureEnv {
             has_master_passphrase,
             biometric_unlock,
             biometric_unlock_chip_bound: false,
+            emergency_code: false,
             vault_kdf_iterations,
             passphrase_in_env: env_set("KEYLO_PASSPHRASE") || env_set("KEYLO_PASSPHRASE_FILE"),
             data_dir_relocated: env_set("KEYLO_HOME"),
@@ -180,6 +185,9 @@ pub fn evaluate(config: &KeyloConfig, env: &PostureEnv) -> PostureReport {
     }
     checks.push(at_rest(env));
     if let Some(c) = master_passphrase(env) {
+        checks.push(c);
+    }
+    if let Some(c) = emergency_code(env) {
         checks.push(c);
     }
     checks.push(access_keys(config, env));
@@ -365,6 +373,34 @@ fn master_passphrase(env: &PostureEnv) -> Option<(PostureCheck, f64)> {
             "Fine for a personal machine. Adding one is a second factor so a logged-in or copied disk still can't open the vault — at the cost of an unlock prompt and a passphrase you must not lose.",
             Some("Add one: keylo passphrase set".to_string()),
             "at-rest", 14.0,
+        )
+    })
+}
+
+/// With a master passphrase: whether there's an emergency code, the way back in when the passphrase
+/// is forgotten and the biometric unlock is gone too. A light nudge (Reasonable, not Consider): it's
+/// optional, and it's a paper to keep safe as well as a way back in.
+fn emergency_code(env: &PostureEnv) -> Option<(PostureCheck, f64)> {
+    if env.backend != StoreBackend::OsSealed || !env.has_master_passphrase {
+        return None;
+    }
+    Some(if env.emergency_code {
+        check(
+            "emergency-code", "Emergency code", PostureLevel::Strong,
+            "You have an emergency code: it opens the vault if you forget the master passphrase.".to_string(),
+            "It works once, on this computer, and only with your OS sign-in. Keep the paper locked away from the computer: with it, someone signed in as you can open the vault.",
+            None, "at-rest", 3.0,
+        )
+    } else {
+        check(
+            "emergency-code", "Emergency code", PostureLevel::Reasonable,
+            "No emergency code.".to_string(),
+            &format!(
+                "If you forget the master passphrase and {} unlock stops working too, only sync or a backup gets your secrets back. An emergency code is a printed way back in; it's optional.",
+                env.verifier_name
+            ),
+            Some("Make one in Settings → Passphrase & unlock → Emergency code, and print it.".to_string()),
+            "at-rest", 3.0,
         )
     })
 }
@@ -730,6 +766,7 @@ mod tests {
             has_master_passphrase: true,
             biometric_unlock: false,
             biometric_unlock_chip_bound: false,
+            emergency_code: true,
             vault_kdf_iterations: None,
             passphrase_in_env: false,
             data_dir_relocated: false,
@@ -833,6 +870,19 @@ mod tests {
         assert_eq!(find(&evaluate(&hardened_config(), &env), "master-passphrase").level, PostureLevel::Reasonable);
         env.has_master_passphrase = true;
         assert_eq!(find(&evaluate(&hardened_config(), &env), "master-passphrase").level, PostureLevel::Strong);
+    }
+
+    #[test]
+    fn a_missing_emergency_code_is_a_light_note_only_with_a_master_passphrase() {
+        let mut env = hardened_env();
+        assert_eq!(find(&evaluate(&hardened_config(), &env), "emergency-code").level, PostureLevel::Strong);
+        env.emergency_code = false;
+        let report = evaluate(&hardened_config(), &env);
+        assert_eq!(find(&report, "emergency-code").level, PostureLevel::Reasonable);
+        assert!(find(&report, "emergency-code").suggestion.as_deref().unwrap_or("").contains("Settings"));
+        // Without a passphrase there's nothing for a code to stand in for.
+        env.has_master_passphrase = false;
+        assert!(!has(&evaluate(&hardened_config(), &env), "emergency-code"));
     }
 
     #[test]
