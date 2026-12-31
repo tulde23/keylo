@@ -623,6 +623,12 @@ export interface Approval {
   change: boolean;
   /** Keylo asks because the agent's session read untrusted input: why. */
   untrusted: string | null;
+  /** Asked by a `keylo` command an agent started (not MCP): allowing covers that one command. */
+  cli: boolean;
+  /** For cli: why Keylo thinks an agent started it, in Keylo's words. A hint, not an identity. */
+  requester: string | null;
+  /** keylo set: whether it adds a secret or overwrites one. */
+  write: "add" | "overwrite" | null;
   verifierName: string;
 }
 

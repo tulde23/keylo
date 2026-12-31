@@ -1379,6 +1379,7 @@ impl Server {
                 grant_only,
                 change,
                 untrusted: untrusted.map(str::to_string),
+                ..Default::default()
             };
             return match run_approval_app(&app, &request) {
                 Some(approval::ALLOWED_ALWAYS) => Approval::Always,
@@ -1401,8 +1402,10 @@ impl Server {
         if change {
             message += "\n\nAllowing sends this one request. The next change asks again.";
         }
-        if let Some(r) = reason.filter(|r| !r.is_empty()) {
-            message += &format!("\n\nReason given by the agent: “{}”", clip(r.trim()));
+        match reason.map(str::trim).filter(|r| !r.is_empty()) {
+            Some(r) => message += &format!("\n\nReason given by the agent: “{}”", clip(r)),
+            None if !grant_only => message += "\n\nThe agent gave no reason.",
+            None => {}
         }
         let mut choice = approval_dialog(&title, &message, can_always && !grant_only);
         if grant_only && choice == Approval::Once {
@@ -2061,7 +2064,7 @@ enum Approval {
 }
 
 /// The Keylo app next to this keylo (keylow.exe on Windows, keylow elsewhere), if installed.
-fn app_path() -> Option<std::path::PathBuf> {
+pub(crate) fn app_path() -> Option<std::path::PathBuf> {
     let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
     let app = dir.join(if cfg!(windows) { "keylow.exe" } else { "keylow" });
     app.is_file().then_some(app)
@@ -2069,7 +2072,7 @@ fn app_path() -> Option<std::path::PathBuf> {
 
 /// Opens the app's approval window and waits for its answer. The window denies by itself after
 /// 5 minutes; this is a backstop if it never answers.
-fn run_approval_app(app: &std::path::Path, request: &ApprovalRequest) -> Option<i32> {
+pub(crate) fn run_approval_app(app: &std::path::Path, request: &ApprovalRequest) -> Option<i32> {
     let mut child = Command::new(app)
         .args([approval::ARGUMENT, &request.encode()])
         .env_remove(access::ENVIRONMENT_VARIABLE)

@@ -122,7 +122,26 @@ site or command, or a new secret. The window says why, and offers **Allow and tr
 [After untrusted input](/docs/security/agent-access/#after-untrusted-input-keylo-asks).
 
 Allowing needs your identity check. The buttons wait a moment before they respond, so a stray click
-can't answer, and a request nobody answers is denied.
+can't answer, and a request nobody answers is denied. When the agent gave no reason, the window says
+so.
+
+### When an agent uses the `keylo` command
+
+Some agents skip MCP and run `keylo run`, `keylo get` or `keylo set` in their shell. Keylo notices
+(see [Commands an agent starts](/docs/security/unlocking/#commands-an-agent-starts)) and opens the
+same approval window, with the command and the agent's reason:
+
+```bash
+keylo run --env API_KEY=my-app/api-key --reason "start the dev server" -- npm run dev
+```
+
+- An agent has to give `--reason`. Without one, Keylo refuses before it asks you, and tells the
+  agent to add one. Commands you type in your own terminal don't need it.
+- For `keylo set`, the window says whether the agent **adds** a secret or **overwrites** one you
+  already have. The value never appears in the window.
+- For `keylo get`, the window warns that the agent will see the value.
+- Allowing covers that one command. The next one asks again, and there's no **Always allow**: for an
+  agent you trust with a secret every time, give it an [access key](/docs/access-keys/).
 
 ## What agents can't do
 
