@@ -103,6 +103,10 @@ updates:
     directory: /tools/keylo-recover
     schedule:
       interval: monthly
+    # pycparser 3.12 needs Python 3.11; CI's Ubuntu 22.04 job runs keylo-recover on 3.10.
+    ignore:
+      - dependency-name: pycparser
+        versions: [">=3.12"]
     cooldown:
       default-days: 7
     groups:
