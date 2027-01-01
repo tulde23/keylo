@@ -175,11 +175,10 @@ pub fn generate(kind: NewKind, comment: &str) -> Result<(Zeroizing<String>, Stri
             let pkcs8 = pair.as_der().map_err(|_| failed())?;
             // PKCS#8 holds PKCS#1: version, n, e, d, p, q, dp, dq, qinv.
             let ints = pkcs1_integers(pkcs8.as_ref()).ok_or_else(failed)?;
-            let m = |b: &[u8]| ssh_key::Mpint::from_positive_bytes(b).map_err(|_| failed());
-            KeypairData::Rsa(RsaKeypair {
-                public: ssh_key::public::RsaPublicKey { e: m(ints[2])?, n: m(ints[1])? },
-                private: RsaPrivateKey { d: m(ints[3])?, iqmp: m(ints[8])?, p: m(ints[4])?, q: m(ints[5])? },
-            })
+            let m = |b: &[u8]| ssh_key::Mpint::from_bytes(b).map_err(|_| failed());
+            let public = ssh_key::public::RsaPublicKey::new(m(ints[2])?, m(ints[1])?).map_err(|_| failed())?;
+            let private = RsaPrivateKey::new(m(ints[3])?, m(ints[8])?, m(ints[4])?, m(ints[5])?).map_err(|_| failed())?;
+            KeypairData::Rsa(RsaKeypair::new(public, private).map_err(|_| failed())?)
         }
     };
     let key = ssh_key::PrivateKey::new(data, comment.trim()).map_err(|_| failed())?;
@@ -277,14 +276,16 @@ fn from_openssh(text: &str, passphrase: Option<&str>) -> Result<AgentKey, KeyErr
             Kind::Ecdsa { pair: EcdsaKeyPair::from_private_key_and_public_key(alg, private, point).map_err(|_| err(DAMAGED))?, curve }
         }
         KeypairData::Rsa(k) => {
-            let part = |m: &ssh_key::Mpint| m.as_positive_bytes().map(<[u8]>::to_vec).ok_or_else(|| err(DAMAGED));
+            // The unsigned magnitude, without leading zeros; zero can't be part of a real key.
+            let part = |m: &ssh_key::Mpint| if m.is_zero() { Err(err(DAMAGED)) } else { Ok(m.as_bytes().to_vec()) };
+            let (public, private) = (k.public(), k.private());
             let der = rsa_pkcs1_der(
-                &part(&k.public.n)?,
-                &part(&k.public.e)?,
-                &Zeroizing::new(part(&k.private.d)?),
-                &Zeroizing::new(part(&k.private.p)?),
-                &Zeroizing::new(part(&k.private.q)?),
-                &Zeroizing::new(part(&k.private.iqmp)?),
+                &part(public.n())?,
+                &part(public.e())?,
+                &Zeroizing::new(part(private.d())?),
+                &Zeroizing::new(part(private.p())?),
+                &Zeroizing::new(part(private.q())?),
+                &Zeroizing::new(part(private.iqmp())?),
             );
             Kind::Rsa(RsaKeyPair::from_der(&der).map_err(|_| err(DAMAGED))?)
         }
@@ -462,11 +463,12 @@ mod tests {
         let pkcs1 = pkcs1_from_pkcs8(pair.as_der().unwrap().as_ref());
         let p = der_integers(&pkcs1);
         // DER pads a number whose top bit is set with a 0; the mpint wants it without.
-        let m = |b: &Vec<u8>| ssh_key::Mpint::from_positive_bytes(&b[b.iter().position(|&x| x != 0).unwrap()..]).unwrap();
-        let kp = ssh_key::private::RsaKeypair {
-            public: ssh_key::public::RsaPublicKey { e: m(&p[2]), n: m(&p[1]) },
-            private: ssh_key::private::RsaPrivateKey { d: m(&p[3]), iqmp: m(&p[8]), p: m(&p[4]), q: m(&p[5]) },
-        };
+        let m = |b: &Vec<u8>| ssh_key::Mpint::from_bytes(&b[b.iter().position(|&x| x != 0).unwrap()..]).unwrap();
+        let kp = ssh_key::private::RsaKeypair::new(
+            ssh_key::public::RsaPublicKey::new(m(&p[2]), m(&p[1])).unwrap(),
+            ssh_key::private::RsaPrivateKey::new(m(&p[3]), m(&p[8]), m(&p[4]), m(&p[5])).unwrap(),
+        )
+        .unwrap();
         let text = ssh_key::PrivateKey::new(KeypairData::Rsa(kp), "rsa").unwrap().to_openssh(ssh_key::LineEnding::LF).unwrap();
         let key = AgentKey::parse(&text, None).unwrap();
         assert_eq!(key.algorithm(), "ssh-rsa");
@@ -559,7 +561,7 @@ mod tests {
             let key = AgentKey::parse(&private, None).unwrap();
             assert_eq!(key.public_openssh("keylo-test"), public);
             let parsed = ssh_key::PublicKey::from_openssh(&public).unwrap();
-            assert_eq!(parsed.comment(), "keylo-test");
+            assert_eq!(parsed.comment().to_string(), "keylo-test");
             if kind == NewKind::Rsa4096 {
                 assert!(public.starts_with("ssh-rsa "));
                 // 4096 bits: the modulus is 512 bytes.
