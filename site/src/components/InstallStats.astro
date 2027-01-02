@@ -1,7 +1,7 @@
 ---
-// The /stats page's numbers, drawn in the browser from /api/stats (site/worker/index.js): GitHub's
-// download counts for every release, plus the downloads keylo.dev counted itself (link, country,
-// region, source; no IP). Every chart has a table view, and every value is in text, not only in a bar.
+// The /stats page's numbers, drawn in the browser from /api/stats (site/worker/index.js): the
+// downloads people started from keylo.dev (link, country, region, source; no IP), how many requests
+// were automated, and GitHub's download counts for each release's own files. Every chart has a table view, and every value is in text, not only in a bar.
 // The styles are global, under .stats: the script builds the charts, and Astro's scoped styles
 // only reach elements written in this template.
 ---
@@ -15,9 +15,9 @@
 
   <div class="stats-body" data-body hidden>
     <div class="tiles">
-      <div class="tile"><span class="tile-n" data-tile="installs">–</span><span class="tile-l">installs downloaded, all versions</span></div>
+      <div class="tile"><span class="tile-n" data-tile="site">–</span><span class="tile-l">downloads by people from keylo.dev, last <span data-days>90</span> days</span></div>
+      <div class="tile"><span class="tile-n" data-tile="installs">–</span><span class="tile-l">downloads from GitHub and package managers, all versions</span></div>
       <div class="tile"><span class="tile-n" data-tile="updates">–</span><span class="tile-l">updates downloaded by the desktop app</span></div>
-      <div class="tile"><span class="tile-n" data-tile="site">–</span><span class="tile-l">downloads from keylo.dev, last <span data-days>90</span> days</span></div>
     </div>
 
     <section>
@@ -26,22 +26,28 @@
       <div data-chart="checks"></div>
     </section>
 
-    <section>
-      <h2>By platform</h2>
-      <p class="note">Every release, from GitHub's download counts. Includes downloads from the releases page, Homebrew and scripts. One automated download of each file is left out.</p>
-      <div data-chart="platforms"></div>
+    <section data-site>
+      <h2>People or automated</h2>
+      <p class="note">Every request for a keylo.dev download link, last <span data-days>90</span> days. A browser marks a download a person started with a click or a tap. Crawlers and link previews that look like a browser don't, so they're counted apart, and so are command-line tools like curl. Only people are in keylo.dev's other charts.</p>
+      <div data-chart="who"></div>
     </section>
 
-    <section>
-      <h2>By version</h2>
-      <p class="note">New installs of the last 15 releases. Updates from inside the app aren't included.</p>
-      <div data-chart="versions"></div>
+    <section data-site>
+      <h2>By platform</h2>
+      <p class="note">Downloads by people from keylo.dev's buttons, last <span data-days>90</span> days.</p>
+      <div data-chart="platforms"></div>
     </section>
 
     <section data-site>
       <h2>Downloads per day</h2>
-      <p class="note">Downloads started from keylo.dev's buttons, last <span data-days>90</span> days.</p>
+      <p class="note">Downloads by people from keylo.dev's buttons, last <span data-days>90</span> days.</p>
       <div data-chart="days"></div>
+    </section>
+
+    <section>
+      <h2>From GitHub, by version</h2>
+      <p class="note">Downloads of each release's own files on GitHub: the releases page, Homebrew, Chocolatey, winget and scripts. keylo.dev's buttons are counted above, not here. Updates from inside the app aren't included, and at most one automated download of each file is left out.</p>
+      <div data-chart="versions"></div>
     </section>
 
     <section data-site>
@@ -58,7 +64,7 @@
 
     <section data-detail>
       <h2>Where downloads came from</h2>
-      <p class="note">The other website that sent each visitor to keylo.dev (its name only), last <span data-days>90</span> days. "Typed or bookmarked" means no other website did, or the browser didn't say. Counted since December 2026.</p>
+      <p class="note">The other website that sent each visitor to keylo.dev (its name only), last <span data-days>90</span> days. "Typed or bookmarked" means no other website did, or the browser didn't say.</p>
       <div data-chart="sources"></div>
     </section>
 
@@ -76,7 +82,7 @@
 
     <section data-detail>
       <h2>By system and browser</h2>
-      <p class="note">The system and browser each download came from. "Command line" is curl, PowerShell and other scripts.</p>
+      <p class="note">The system and browser each download came from.</p>
       <div data-chart="systems"></div>
     </section>
 
@@ -87,8 +93,8 @@
     </section>
 
     <section data-detail>
-      <h2>People or servers</h2>
-      <p class="note">Downloads from cloud and data center networks are most likely scripts, CI jobs and servers.</p>
+      <h2>By network</h2>
+      <p class="note">A person downloading from a cloud or data center network is usually on a VPN or a cloud desktop.</p>
       <div data-chart="networks"></div>
     </section>
 
@@ -105,7 +111,7 @@
     updated: string;
     days: number;
     github: { releases?: Release[]; error?: string; stale?: boolean; asOf?: string };
-    site: null | { error?: string; sources?: { source: string; n: number }[]; tags?: { tag: string; n: number }[]; pages?: { page: string; n: number }[]; systems?: { system: string; browser: string; n: number }[]; languages?: { language: string; n: number }[]; networks?: { network: string; n: number }[]; links?: { name: string; n: number }[]; countries?: { country: string; n: number }[]; regions?: { country: string; region: string; n: number }[]; days?: { day: string; n: number }[] };
+    site: null | { error?: string; who?: { who: string; n: number }[]; sources?: { source: string; n: number }[]; tags?: { tag: string; n: number }[]; pages?: { page: string; n: number }[]; systems?: { system: string; browser: string; n: number }[]; languages?: { language: string; n: number }[]; networks?: { network: string; n: number }[]; links?: { name: string; n: number; platform: string | null }[]; countries?: { country: string; n: number }[]; regions?: { country: string; region: string; n: number }[]; days?: { day: string; n: number }[] };
   };
 
   const root = document.querySelector<HTMLElement>('[data-stats]')!;
@@ -225,27 +231,13 @@
     const releases = (data.github.releases ?? []).filter((r) => !r.prerelease);
     const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
 
-    const platforms = new Map<string, number>();
-    for (const release of releases) {
-      for (const [key, n] of Object.entries(release.downloads)) {
-        platforms.set(key, (platforms.get(key) ?? 0) + n);
-      }
-    }
-    const installs = [...platforms.values()].reduce((a, b) => a + b, 0);
+    const installs = releases.reduce((a, r) => a + sum(r.downloads), 0);
     const updates = releases.reduce((a, r) => a + r.updates, 0);
 
     root.querySelector('[data-tile="installs"]')!.textContent = data.github.error ? '–' : fmt.format(installs);
     root.querySelector('[data-tile="updates"]')!.textContent = data.github.error ? '–' : fmt.format(updates);
     for (const node of root.querySelectorAll('[data-days]')) node.textContent = String(data.days);
 
-    bars(
-      root.querySelector('[data-chart="platforms"]')!,
-      [...platforms].map(([key, n]) => {
-        const [product, os] = key.split('|');
-        return { label: product, sub: os, n };
-      }).sort((a, b) => b.n - a.n),
-      ['Platform', 'Downloads'],
-    );
     bars(
       root.querySelector('[data-chart="versions"]')!,
       releases.slice(0, 15).map((r) => ({
@@ -263,6 +255,29 @@
     if (siteOk) {
       const total = (site.links ?? []).reduce((a, r) => a + r.n, 0);
       root.querySelector('[data-tile="site"]')!.textContent = fmt.format(total);
+      const whoName: Record<string, string> = {
+        person: 'People',
+        'command line': 'Command line (curl, PowerShell, scripts)',
+        automated: 'Automated (crawlers, link previews)',
+        '': 'Not sorted (counted before January 2027)',
+      };
+      bars(
+        root.querySelector('[data-chart="who"]')!,
+        (site.who ?? []).map((r) => ({ label: whoName[r.who] ?? r.who, n: r.n })),
+        ['Who', 'Requests'],
+      );
+      const platforms = new Map<string, number>();
+      for (const link of site.links ?? []) {
+        if (link.platform) platforms.set(link.platform, (platforms.get(link.platform) ?? 0) + link.n);
+      }
+      bars(
+        root.querySelector('[data-chart="platforms"]')!,
+        [...platforms].map(([key, n]) => {
+          const [product, os] = key.split('|');
+          return { label: product, sub: os, n };
+        }).sort((a, b) => b.n - a.n),
+        ['Platform', 'Downloads'],
+      );
       columns(root.querySelector('[data-chart="days"]')!, site.days ?? [], data.days);
       bars(
         root.querySelector('[data-chart="countries"]')!,

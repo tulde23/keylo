@@ -194,6 +194,8 @@ file on GitHub. The count holds only:
 - the kind of system and browser (like "Windows" and "Edge"), not their versions
 - the first language your browser asks for
 - whether the request came from a cloud or data center network
+- whether your browser marked it as started by a person (a click or a tap), which tells people
+  apart from crawlers, not one person from another
 
 To know where you came from, the site keeps that website's name and the tag in your browser for
 the current tab only (session storage, not a cookie), and adds them to the download link when you

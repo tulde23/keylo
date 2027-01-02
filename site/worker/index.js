@@ -7,11 +7,16 @@
 //                     province) Cloudflare places the request in, the time, and where it started:
 //                     the keylo.dev page, the other site that sent the visitor (its name only) and
 //                     a ?ref= tag (src/scripts/download-source.js), the kind of system and browser,
-//                     the main language, and whether it came from a cloud or data center network.
+//                     the main language, whether it came from a cloud or data center network, and
+//                     who started it: a person (the browser marks a click), a command-line tool, or
+//                     something automated (a crawler or link preview using a browser's name).
 //                     No IP address, no full user agent, no cookie, nothing that tells two visitors
 //                     apart.
-//   /api/stats        The numbers the /stats page shows, as JSON: GitHub's download counts for
-//                     every release plus the downloads counted above.
+//   /api/stats        The numbers the /stats page shows, as JSON: the downloads counted above
+//                     (people only, plus how many were automated), and GitHub's download counts for
+//                     each release's own files. The fixed-name copies keylo.dev's links lead to are
+//                     left out of GitHub's numbers: they're counted here, where a person can be told
+//                     apart from a crawler.
 //
 // Settings (Cloudflare dashboard → Workers → keylo → Settings → Variables and Secrets):
 //   CF_ACCOUNT_ID       the account id, for the Analytics Engine SQL API
@@ -46,6 +51,9 @@ const REDIRECTS = new Map(
     .map(([from, to, status]) => [from.replace(/\/+$/, ''), { to, status: Number(status) || 302 }]),
 );
 
+/** The release files keylo.dev's links lead to (Keylo-windows-x64-setup.exe, …), by name. */
+const LINKED_FILES = new Set([...REDIRECTS.values()].map(({ to }) => to.split('/').pop()));
+
 // Crawlers and link previews follow download links too; they aren't people downloading Keylo.
 // curl and wget stay counted: scripts and servers install the command line that way.
 const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|whatsapp|telegram|discord|monitor|uptime|lighthouse|headless/i;
@@ -78,8 +86,9 @@ function download(request, env, path) {
     const d = downloadDetail(request);
     env.DOWNLOADS.writeDataPoint({
       indexes: [name],
-      // blob10 (network) is never empty, so it also marks downloads counted with these details.
-      blobs: [name, String(cf.country ?? ''), String(cf.region ?? ''), d.page, d.from, d.ref, d.system, d.browser, d.language, d.network],
+      // blob10 (network) is never empty, so it also marks downloads counted with these details;
+      // blob11 (who) does the same for downloads counted since people were told apart.
+      blobs: [name, String(cf.country ?? ''), String(cf.region ?? ''), d.page, d.from, d.ref, d.system, d.browser, d.language, d.network, d.who],
       doubles: [1],
     });
   }
@@ -110,14 +119,29 @@ export function downloadDetail(request) {
   const ref = (url.searchParams.get('ref') ?? '').toLowerCase();
   const lang = (request.headers.get('accept-language') ?? '').split(',')[0].trim();
   const language = /^[a-z]{2,3}(-[A-Za-z]{2})?$/i.test(lang) ? lang.replace(/^([a-z]+)(-[a-z]+)?$/i, (_, l, r = '') => l.toLowerCase() + r.toUpperCase()) : '';
+  const kind = systemAndBrowser(ua);
   return {
     page,
     from: /^[a-z0-9.-]{1,60}$/.test(from) ? from : '',
     ref: /^[a-z0-9_-]{1,32}$/.test(ref) ? ref : '',
-    ...systemAndBrowser(ua),
+    ...kind,
     language,
     network: CLOUD.test(String(request.cf?.asOrganization ?? '')) ? 'cloud' : 'other',
+    who: whoStarted(request, kind.system),
   };
+}
+
+/**
+ * Who started a download: 'person', 'command line' or 'automated'. Browsers send
+ * `Sec-Fetch-User: ?1` only on a navigation a person started, like a click or a tap. Crawlers and
+ * link previews that send a browser's user agent don't, and neither does a page loaded ahead of a
+ * click. Command-line tools send no Sec-Fetch headers at all, so they're told apart by name.
+ */
+export function whoStarted(request, system) {
+  if (system === 'Command line') {
+    return 'command line';
+  }
+  return request.headers.get('sec-fetch-user') === '?1' ? 'person' : 'automated';
 }
 
 /** The kind of system and browser, from the user agent. Only these names are kept. */
@@ -197,12 +221,13 @@ async function orLast(part, request, ctx, load) {
 // ---- GitHub: every release's files and their download counts --------------------------------
 
 /**
- * What a release file is, from its name. `null` for files nobody installs (signatures, checksums)
- * and for latest.json, which the desktop apps read once a day to check for updates.
+ * What a release file is, from its name. `null` for files nobody installs: signatures, checksums,
+ * build records (.txt), SBOMs and provenance (.json, .jsonl), the zip uploaded to the Chrome Web
+ * Store, and latest.json, which the desktop apps read to check for updates.
  */
 export function classify(name) {
   const n = name.toLowerCase();
-  if (n === 'latest.json' || n.endsWith('.sig') || n.startsWith('sha256sums')) {
+  if (n.endsWith('.sig') || n.startsWith('sha256sums') || /\.(txt|json|jsonl)$/.test(n) || n.includes('-store.')) {
     return null;
   }
   const os = /windows|\.exe$|\.msi$/.test(n) ? 'Windows'
@@ -222,9 +247,9 @@ export function classify(name) {
 }
 
 /**
- * Downloads GitHub counts for every release file that no person started: something outside the
- * project fetches each new file once (signatures, SHA256SUMS.txt and latest.json included), so a
- * file nobody installed still shows 1. Taken off each file's count.
+ * Downloads GitHub counts that no person started: something outside the project fetches most new
+ * release files once, so a file nobody installed often shows 1. Not every file (some stay at 0),
+ * so taking one off each file's count errs low, never high.
  */
 const AUTOMATED_PER_FILE = 1;
 
@@ -263,6 +288,10 @@ async function githubStats(env) {
     // a new install.
     const signed = new Set((release.assets ?? []).filter((a) => a.name.endsWith('.sig')).map((a) => a.name.slice(0, -4)));
     for (const asset of release.assets ?? []) {
+      // keylo.dev's links lead to these copies; they're counted there, people apart from crawlers.
+      if (LINKED_FILES.has(asset.name)) {
+        continue;
+      }
       if (asset.name === 'latest.json') {
         updateChecks += realDownloads(asset.download_count);
         continue;
@@ -303,15 +332,17 @@ function needAnalytics(env) {
 async function siteStats(env) {
   needAnalytics(env);
   const since = `timestamp > NOW() - INTERVAL '${DAYS}' DAY`;
-  // Only downloads counted with the details (blob10 is set on every one of those).
-  const detailed = `${since} AND blob10 != ''`;
+  // Every chart but `who` counts only downloads a person started (blob11). Downloads counted
+  // before people were told apart have no blob11, and show only in `who`.
+  const people = `${since} AND blob11 = 'person'`;
   const by = (cols, as, extra = '') =>
-    sql(env, `SELECT ${cols}, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${detailed}${extra} GROUP BY ${as} ORDER BY n DESC LIMIT 30`);
-  const [links, countries, regions, days, sources, tags, pages, systems, languages, networks] = await Promise.all([
-    sql(env, `SELECT blob1 AS name, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${since} GROUP BY name ORDER BY n DESC`),
-    sql(env, `SELECT blob2 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${since} GROUP BY country ORDER BY n DESC LIMIT 50`),
-    sql(env, `SELECT blob2 AS country, blob3 AS region, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${since} AND blob3 != '' GROUP BY country, region ORDER BY n DESC LIMIT 50`),
-    sql(env, `SELECT toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${since} GROUP BY day ORDER BY day`),
+    sql(env, `SELECT ${cols}, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${people}${extra} GROUP BY ${as} ORDER BY n DESC LIMIT 30`);
+  const [who, links, countries, regions, days, sources, tags, pages, systems, languages, networks] = await Promise.all([
+    sql(env, `SELECT blob11 AS who, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${since} GROUP BY who ORDER BY n DESC`),
+    sql(env, `SELECT blob1 AS name, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${people} GROUP BY name ORDER BY n DESC`),
+    sql(env, `SELECT blob2 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${people} GROUP BY country ORDER BY n DESC LIMIT 50`),
+    sql(env, `SELECT blob2 AS country, blob3 AS region, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${people} AND blob3 != '' GROUP BY country, region ORDER BY n DESC LIMIT 50`),
+    sql(env, `SELECT toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${people} GROUP BY day ORDER BY day`),
     by('blob5 AS source', 'source'),
     by('blob6 AS tag', 'tag', " AND blob6 != ''"),
     by('blob4 AS page', 'page'),
@@ -321,7 +352,13 @@ async function siteStats(env) {
   ]);
   const num = (rows) => rows.map((row) => ({ ...row, n: Number(row.n) }));
   return {
-    links: num(links),
+    who: num(who),
+    // With what each link leads to, for the By platform chart.
+    links: num(links).map((row) => {
+      const target = REDIRECTS.get(`/download/${row.name}`);
+      const kind = target ? classify(target.to.split('/').pop()) : null;
+      return { ...row, platform: kind ? `${kind.product}|${kind.os}` : null };
+    }),
     countries: num(countries).filter((row) => row.country),
     regions: num(regions),
     days: num(days).map((row) => ({ day: String(row.day).slice(0, 10), n: row.n })),
