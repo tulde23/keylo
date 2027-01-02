@@ -9,14 +9,17 @@ import InstallStats from '../../components/InstallStats.astro';
 
 How many people download Keylo, and what they download. The numbers come from two places:
 
-- **GitHub** counts every download of every release file, wherever it starts: this site, the
-  releases page, Homebrew or a script. Something outside the project also downloads every new file
-  once, including files nobody installs, so we take one download off each file's count.
-- **keylo.dev** counts the downloads started from its own buttons, with the country and the state
-  or region Cloudflare places each one in, the page, the website that sent the visitor (its name
-  only), the kind of system and browser, and the language. It keeps no IP address, no cookie and nothing else that
-  tells two people apart, so no one can be followed from one download to the next. See the
-  [privacy policy](/privacy/#this-website).
+- **keylo.dev** counts the downloads started from its own buttons. Only the ones a person started
+  are in its charts: a browser marks a click or a tap, but crawlers and link previews that look
+  like a browser don't, so they're counted apart, and so are command-line tools like curl. Each
+  count holds the country and the state or region Cloudflare places it in, the page, the website
+  that sent the visitor (its name only), the kind of system and browser, and the language. It keeps
+  no IP address, no cookie and nothing else that tells two people apart, so no one can be followed
+  from one download to the next. See the [privacy policy](/privacy/#this-website).
+- **GitHub** counts the downloads of each release's own files: the releases page, Homebrew,
+  Chocolatey, winget and scripts. The copies keylo.dev's buttons lead to are left out, since
+  keylo.dev counts those. Something outside the project also downloads most new files once, so we
+  take one download off each file's count.
 
 The phone apps aren't here: the App Store and Google Play count those. Keylo itself sends
 nothing about you or how you use it.
